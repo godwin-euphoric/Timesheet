@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Check-in</title>
-  <link rel="stylesheet" href="style.css?v=131">
+  <link rel="stylesheet" href="style.css?v=132">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#1E1B4B">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -76,6 +76,7 @@
       <button class="tab-btn hidden" id="tab-btn-challenge100" data-tab="challenge100">100 Days</button>
       <button class="tab-btn" data-tab="excelimport">GoalTracker</button>
       <button class="tab-btn" data-tab="goals">Goals</button>
+      <button class="tab-btn" data-tab="drive">Drive</button>
       <button class="tab-btn" data-tab="settings">Settings</button>
       <button class="tab-btn" data-tab="health">Health</button>
       <button class="tab-btn hidden" id="tab-btn-admin" data-tab="admin">Admin</button>
@@ -599,7 +600,32 @@
     </div>
   </div>
 
-  <!-- ══ GOALS (Google Sheet) ═══════════════════════════════════════════════ -->
+  <!-- ══ DRIVE (Google Drive folder), then GOALS (Google Sheet) ═════════════ -->
+  <div id="tab-drive" class="tab-content">
+    <div id="gdrive-linked" class="gsheet-toolbar hidden">
+      <button class="btn-primary hidden" id="gdrive-connect-btn" onclick="gdConnect()">Connect Google</button>
+      <button class="btn-secondary" onclick="gdRefresh()">⟳ Refresh</button>
+      <a class="btn-secondary gsheet-open-link" id="gdrive-open-link" target="_blank" rel="noopener">Open in Google Drive ↗</a>
+      <button class="btn-secondary" onclick="gdUnlink()">Unlink</button>
+      <span id="gdrive-status" class="hint gsheet-status"></span>
+    </div>
+
+    <div class="card hidden" id="gdrive-list-card">
+      <div class="card-title" id="gdrive-title"></div>
+      <div id="gdrive-list"></div>
+    </div>
+
+    <div class="card" id="gdrive-link-card">
+      <div class="card-title">🔗 Link Google Drive</div>
+      <p class="hint">Paste a Drive folder link to list its folders and documents here. Clicking one opens it in Google Drive.</p>
+      <div class="add-row">
+        <input type="text" id="gdrive-link-input" class="gsheet-link-input" placeholder="Paste the Google Drive folder link">
+        <button class="btn-primary" onclick="gdLinkFromInput()">Link Folder</button>
+        <button class="btn-secondary" onclick="gdSetFolder('root')">Use whole My Drive</button>
+      </div>
+    </div>
+  </div>
+
   <div id="tab-goals" class="tab-content">
     <div id="gsheet-linked" class="gsheet-toolbar hidden">
       <button class="btn-primary hidden" id="gsheet-connect-btn" onclick="gsheetConnect()">Connect Google</button>
@@ -918,7 +944,7 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v=168"></script>
+<script src="app.js?v=169"></script>
 <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/Timesheet/sw.js');

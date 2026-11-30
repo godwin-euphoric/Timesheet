@@ -252,6 +252,9 @@ auth.onAuthStateChanged(user => {
   state.weightCalories   = null;
   state.gsheet           = null;
   state.gsPending        = [];
+  state.gdrive           = null;
+  state.driveFolderId    = null;
+  gdSeq++;
 
   if (user) {
     document.getElementById('pwa-signin-overlay')?.classList.add('hidden');
@@ -371,7 +374,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-    ({ main: loadMainTab, monthly: loadMonthlyTab, yearly: loadYearlyTab, habits: loadHabitsTab, challenge100: loadChallenge100Tab, excelimport: loadExcelImportTab, goals: loadGoalsTab, planner: loadPlannerTab, settings: loadSettingsTab, regimen: loadRegimenTab, admin: loadAdminTab, health: loadHealthTab })[btn.dataset.tab]?.();
+    ({ main: loadMainTab, monthly: loadMonthlyTab, yearly: loadYearlyTab, habits: loadHabitsTab, challenge100: loadChallenge100Tab, excelimport: loadExcelImportTab, goals: loadGoalsTab, drive: loadDriveTab, planner: loadPlannerTab, settings: loadSettingsTab, regimen: loadRegimenTab, admin: loadAdminTab, health: loadHealthTab })[btn.dataset.tab]?.();
   });
 });
 
@@ -3623,6 +3626,227 @@ async function gsheetDeleteRow(ri) {
   } catch (e) {
     showToast('Google Sheet: ' + e.message, 0);
   }
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+//  DRIVE TAB (Google Drive folder, read-only)
+// ══════════════════════════════════════════════════════════════════════════
+// Lists a linked Drive folder live; only its id (driveFolderId, 'root' = My Drive)
+// is stored. Uses its own token with the metadata-only scope, so it can never
+// change or read the contents of files. Needs the Drive API enabled in the
+// Google Cloud project that owns GOOGLE_OAUTH_CLIENT_ID.
+
+const GDRIVE_SCOPE  = 'https://www.googleapis.com/auth/drive.metadata.readonly';
+const GDRIVE_FOLDER = 'application/vnd.google-apps.folder';
+let gdSeq = 0; // bumped on every load/unlink so late responses are ignored
+
+function gdKey(kind) { return `gdrive_${kind}_${state.user?.uid || ''}`; }
+
+function gdToken() {
+  try {
+    const t = JSON.parse(localStorage.getItem(gdKey('token')) || 'null');
+    return t && t.exp > Date.now() + 60000 ? t.token : null;
+  } catch { return null; }
+}
+
+function gdGranted() {
+  try { return localStorage.getItem(gdKey('granted')) === '1'; } catch { return false; }
+}
+
+// Accepts a Drive folder link, a ?id= link, the My Drive link or a bare folder ID.
+function gdParseFolderId(text) {
+  const t = (text || '').trim();
+  const m = t.match(/\/folders\/([a-zA-Z0-9_-]+)/) || t.match(/drive\.google\.com\/.*[?&]id=([a-zA-Z0-9_-]+)/);
+  if (m) return m[1];
+  if (/drive\.google\.com\/drive\/(u\/\d+\/)?my-drive/.test(t)) return 'root';
+  return /^[a-zA-Z0-9_-]{15,}$/.test(t) ? t : null;
+}
+
+async function gdApi(path) {
+  const token = gdToken();
+  if (!token) throw new Error('click "Connect Google" to continue');
+  const res = await fetch(`https://www.googleapis.com/drive/v3/${path}`, { headers: { Authorization: `Bearer ${token}` } });
+  const body = await res.json().catch(() => ({}));
+  if (res.ok) return body;
+  if (res.status === 401) {
+    try { localStorage.removeItem(gdKey('token')); } catch {}
+    throw new Error('access expired — click "Connect Google"');
+  }
+  const msg = body.error?.message || `HTTP ${res.status}`;
+  if (/has not been used|is disabled/i.test(msg)) throw new Error('the Google Drive API is not enabled yet for this site’s Google Cloud project');
+  if (res.status === 404) throw new Error('folder not found, or the connected Google account can’t open it');
+  throw new Error(msg);
+}
+
+// Everything directly inside a folder (all pages), folders first.
+async function gdListFolder(id) {
+  const items = [];
+  let pageToken = '';
+  do {
+    const q = new URLSearchParams({
+      q: `'${id}' in parents and trashed = false`,
+      fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink,shortcutDetails(targetId,targetMimeType))',
+      orderBy: 'folder,name_natural', pageSize: '1000',
+      supportsAllDrives: 'true', includeItemsFromAllDrives: 'true',
+    });
+    if (pageToken) q.set('pageToken', pageToken);
+    const r = await gdApi(`files?${q}`);
+    items.push(...(r.files || []));
+    pageToken = r.nextPageToken || '';
+  } while (pageToken);
+  return items;
+}
+
+async function loadDriveTab() {
+  const uid = state.user?.uid;
+  const ud = await getUserData();
+  if (state.user?.uid !== uid) return;
+  state.driveFolderId = ud.driveFolderId || null;
+  gdRender();
+  if (!state.driveFolderId) return;
+  if (gdToken()) await gdLoad();
+  else if (gdGranted()) gdConnect(true); // inside the tab click, so the popup is allowed
+}
+
+function gdConnect(silent = false) {
+  if (!window.google?.accounts?.oauth2) { if (!silent) showToast('Google library still loading — try again in a moment'); return; }
+  const uid = state.user?.uid;
+  google.accounts.oauth2.initTokenClient({
+    client_id: GOOGLE_OAUTH_CLIENT_ID,
+    scope: GDRIVE_SCOPE,
+    login_hint: state.user?.email || '',
+    callback: resp => {
+      if (state.user?.uid !== uid) return;
+      if (resp.error || !google.accounts.oauth2.hasGrantedAllScopes(resp, GDRIVE_SCOPE)) {
+        if (!silent) showToast('Google Drive access was not granted');
+        return;
+      }
+      try {
+        localStorage.setItem(gdKey('token'), JSON.stringify({ token: resp.access_token, exp: Date.now() + (+resp.expires_in || 3600) * 1000 }));
+        localStorage.setItem(gdKey('granted'), '1');
+      } catch {}
+      gdLoad();
+    },
+    error_callback: err => {
+      if (!silent && err.type !== 'popup_closed') showToast('Google connect failed: ' + (err.message || err.type), 0);
+    },
+  }).requestAccessToken(silent ? { prompt: '' } : {});
+}
+
+async function gdSetFolder(id) {
+  state.driveFolderId = id;
+  state.gdrive = null;
+  gdRender();
+  // Called inside the click so the browser allows Google's popup.
+  if (gdToken()) gdLoad(); else gdConnect();
+  try { await saveUserData({ driveFolderId: id }); }
+  catch (e) { showToast('Could not save the Drive link: ' + e.message, 0); }
+}
+
+function gdLinkFromInput() {
+  const id = gdParseFolderId(document.getElementById('gdrive-link-input').value);
+  if (!id) { showToast('That doesn\'t look like a Google Drive folder link'); return; }
+  gdSetFolder(id);
+}
+
+async function gdUnlink() {
+  if (!confirm('Unlink this Drive folder? Nothing in Drive is changed.')) return;
+  gdSeq++;
+  state.driveFolderId = null;
+  state.gdrive = null;
+  gdRender();
+  await saveUserData({ driveFolderId: null });
+}
+
+function gdRefresh() {
+  if (gdToken()) gdLoad(); else gdConnect();
+}
+
+// Reloads the folder and any sub-folders currently expanded.
+async function gdLoad() {
+  const seq = ++gdSeq, id = state.driveFolderId;
+  if (!id) return;
+  gdRender('Loading…');
+  try {
+    const open = [...(state.gdrive?.open || [])];
+    const [info, items, ...subs] = await Promise.all([
+      gdApi(`files/${id}?fields=name,mimeType&supportsAllDrives=true`),
+      gdListFolder(id),
+      ...open.map(f => gdListFolder(f).catch(() => null)), // deleted since: just collapses
+    ]);
+    if (seq !== gdSeq) return;
+    if (info.mimeType !== GDRIVE_FOLDER) throw new Error('that link is a file, not a folder — unlink it and paste a folder link');
+    const children = { [id]: items };
+    open.forEach((f, i) => { if (subs[i]) children[f] = subs[i]; });
+    state.gdrive = { name: info.name, children, open: new Set(open.filter(f => children[f])), syncedAt: Date.now() };
+    gdRender();
+  } catch (e) {
+    if (seq === gdSeq) gdRender('Google Drive: ' + e.message);
+  }
+}
+
+async function gdToggle(id) {
+  const gd = state.gdrive;
+  if (!gd) return;
+  if (gd.open.has(id)) { gd.open.delete(id); gdRender(); return; }
+  if (!gd.children[id]) {
+    try {
+      const items = await gdListFolder(id);
+      if (state.gdrive !== gd) return;
+      gd.children[id] = items;
+    } catch (e) { gdRender('Google Drive: ' + e.message); return; }
+  }
+  gd.open.add(id);
+  gdRender();
+}
+
+function gdIcon(mime) {
+  if (mime === GDRIVE_FOLDER) return '📁';
+  if (/spreadsheet|excel|csv/.test(mime)) return '📊';
+  if (/presentation|powerpoint/.test(mime)) return '📽️';
+  if (/^image\//.test(mime)) return '🖼️';
+  if (/^video\//.test(mime)) return '🎬';
+  if (/^audio\//.test(mime)) return '🎵';
+  if (/pdf/.test(mime)) return '📕';
+  return '📄';
+}
+
+// path = folders above this one, so a shortcut to a parent can't loop forever.
+function gdRows(folderId, path = []) {
+  const items = state.gdrive.children[folderId] || [];
+  const pad = path.length * 22;
+  const here = [...path, folderId];
+  if (!items.length) return `<div class="gdrive-row gdrive-empty" style="padding-left:${pad + 40}px">Empty folder</div>`;
+  return items.map(f => {
+    const mime     = f.shortcutDetails?.targetMimeType || f.mimeType;
+    const targetId = f.shortcutDetails?.targetId || f.id;
+    const canOpen  = mime === GDRIVE_FOLDER && !here.includes(targetId);
+    const open     = canOpen && state.gdrive.open.has(targetId);
+    const url  = f.webViewLink || `https://drive.google.com/open?id=${f.id}`;
+    const date = f.modifiedTime ? new Date(f.modifiedTime).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    const arrow = canOpen
+      ? `<button type="button" class="gdrive-arrow" aria-expanded="${open}" title="Show what is inside" onclick="gdToggle('${escHtml(targetId)}')">${open ? '▾' : '▸'}</button>`
+      : '<span class="gdrive-arrow"></span>';
+    return `<div class="gdrive-row" style="padding-left:${pad + 4}px">${arrow}
+      <a class="gdrive-name" href="${escHtml(url)}" target="_blank" rel="noopener"><span>${gdIcon(mime)}</span><span>${escHtml(f.name)}</span></a>
+      <span class="gdrive-date">${date}</span></div>${open ? gdRows(targetId, here) : ''}`;
+  }).join('');
+}
+
+function gdRender(msg) {
+  const id = state.driveFolderId, gd = state.gdrive, connected = !!gdToken();
+  const $ = x => document.getElementById(x);
+  $('gdrive-linked').classList.toggle('hidden', !id);
+  $('gdrive-link-card').classList.toggle('hidden', !!id);
+  $('gdrive-list-card').classList.toggle('hidden', !id || !gd);
+  $('gdrive-connect-btn').classList.toggle('hidden', connected);
+  if (!id) { $('gdrive-list').innerHTML = ''; return; }
+  $('gdrive-open-link').href = id === 'root' ? 'https://drive.google.com/drive/my-drive' : `https://drive.google.com/drive/folders/${id}`;
+  $('gdrive-status').textContent = msg
+    || (!connected ? 'Click "Connect Google" to load your folder.'
+      : gd ? `Refreshed ${new Date(gd.syncedAt).toLocaleTimeString()}` : '');
+  $('gdrive-title').textContent = gd ? `📁 ${gd.name}` : '';
+  $('gdrive-list').innerHTML = gd ? gdRows(id) : '';
 }
 
 // ══════════════════════════════════════════════════════════════════════════

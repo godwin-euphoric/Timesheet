@@ -1392,6 +1392,19 @@ textarea#fm-notes:focus {
 #excelimport-sheet-table .planner-col-th-inner { flex-wrap: wrap; }
 #excelimport-sheet-table .planner-cell { word-break: break-word; overflow-wrap: anywhere; }
 
+/* Drive tab */
+#gdrive-link-card .add-row { flex-wrap: wrap; }
+#gdrive-link-card .gsheet-link-input { flex: 1 1 220px; }
+.gdrive-row { display: flex; align-items: center; gap: 8px; min-height: 40px; border-bottom: 1px solid var(--border); }
+.gdrive-row:last-child { border-bottom: none; }
+.gdrive-row:hover { background: var(--card2); }
+.gdrive-arrow { flex: 0 0 28px; height: 32px; padding: 0; background: none; border: none; color: var(--muted); font-size: 14px; }
+button.gdrive-arrow { cursor: pointer; }
+.gdrive-name { flex: 1; min-width: 0; display: flex; gap: 8px; padding: 8px 0; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.gdrive-name:hover { color: var(--primary-h); text-decoration: underline; }
+.gdrive-date { color: var(--muted); font-size: 12px; white-space: nowrap; padding-right: 8px; }
+.gdrive-empty { color: var(--muted); font-size: 13px; }
+
 /* Goals tab (Google Sheet) */
 .gsheet-link-input { flex: 1; min-width: 0; }
 .gsheet-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
