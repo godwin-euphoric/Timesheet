@@ -579,8 +579,7 @@ td.sleep-cell:hover { background: #16243f !important; }
 
 /* Month grid (columns = every date of the month, rows = fixed checklist items) */
 #tab-habits { overflow-x: clip; }
-#tab-habits .table-scroll { scrollbar-width: none; }
-#tab-habits .table-scroll::-webkit-scrollbar { display: none; }
+#tab-habits .table-scroll { scrollbar-color: rgba(148,163,184,0.5) transparent; }
 .hwell-grid-table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 13px; }
 .hwell-grid-table th {
   padding: 10px 12px; font-size: 11px; font-weight: 700;
@@ -648,6 +647,16 @@ td.sleep-cell:hover { background: #16243f !important; }
   font-size: 12px; cursor: pointer; padding: 0; margin-right: 6px; vertical-align: middle;
 }
 .hwell-row-remove:hover { border-color: #f87171; color: #f87171; }
+
+/* Desktop: narrow day columns so all 31 days fit without scrolling */
+@media (min-width: 1024px) {
+  #tab-habits .card { padding: 16px 12px; }
+  .hwell-grid-table .hwell-day-col { min-width: 0; padding: 10px 1px; letter-spacing: 0; }
+  .hwell-grid-table .hwell-cell { padding: 8px 1px; }
+  .hwell-grid-table .hwell-day-pct, .hwell-grid-table .hwell-total-cell { font-size: 10px; }
+  .hwell-grid-table .hwell-name-col { min-width: 0; }
+  .hwell-grid-table .hwell-row-label { max-width: 230px; padding: 10px 6px; }
+}
 
 .hwell-add-row td { background: rgba(255,255,255,0.02); }
 .hwell-add-btn {
