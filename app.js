@@ -7832,7 +7832,11 @@ async function renderRegCharts() {
   const dates  = Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
   const mName  = new Date(y, m - 1, 1).toLocaleString('en', { month: 'short' });
 
+  // Calories typed in the old weight table still apply to the days before the button existed
+  const graphKcal = ds => (ds < REG_GRAPH_FROM ? cals[ds]?.eatenEdit : null) ?? regGraphKcal(mData.days[ds], ds);
+
   if (custom) {
+    let added = 0, low = 0;
     // Both halves are coloured by level, so a day that matches is one colour
     modeBox.innerHTML = dates.map((ds, i) => {
       const want  = regExpectedLevel(i + 1);
@@ -7841,17 +7845,23 @@ async function renderRegCharts() {
       // No entry: no result. Today isn't a miss until it's over.
       const counts = day.foods?.length || day.workouts?.length;
       const got    = counts && ds <= today && (level || ds < today) ? level : null;
-      return `<div class="reg-day${ds === today ? ' today' : ''}" title="${i + 1} ${mName} – Expected: ${REG_LEVELS[want]}, Reality: ${got === null ? 'no entry' : REG_LEVELS[got]}">
-        <div class="reg-day-half reg-lvl-${want}"><small>${i + 1}</small>${REG_LEVEL_SHORT[want]}</div>
+      // Highlighted when added to the graph and within the calorie limit
+      const kcal = graphKcal(ds);
+      const isLow = kcal > 0 && kcal <= REG_CUSTOM_KCAL;
+      if (kcal > 0) added++;
+      if (isLow) low++;
+      return `<div class="reg-day${isLow ? ' low' : ''}${ds === today ? ' today' : ''}" title="${i + 1} ${mName} – Expected: ${REG_LEVELS[want]}, Reality: ${got === null ? 'no entry' : REG_LEVELS[got]}${kcal > 0 ? `, ${Math.round(kcal)} kcal` : ''}">
+        <div class="reg-day-half reg-lvl-${want}"><small>${i + 1}</small>${REG_LEVEL_SHORT[want]}${isLow ? '<b class="reg-day-tick">✓</b>' : ''}</div>
         <div class="reg-day-half ${got === null ? '' : `reg-lvl-${got}`}">${got === null ? '' : REG_LEVEL_SHORT[got]}</div>
       </div>`;
     }).join('');
+    const countEl = document.getElementById('reg-low-count');
+    if (countEl) countEl.textContent = `✓ ≤${REG_CUSTOM_KCAL} kcal: ${low} of ${added} days`;
   }
 
   const kcalPts = [], kgPts = [];
   dates.forEach((ds, i) => {
-    // Calories typed in the old weight table still apply to the days before the button existed
-    const kcal = (ds < REG_GRAPH_FROM ? cals[ds]?.eatenEdit : null) ?? regGraphKcal(mData.days[ds], ds);
+    const kcal = graphKcal(ds);
     if (kcal > 0) kcalPts.push({ d: i + 1, v: kcal, title: `${i + 1} ${mName} – ${Math.round(kcal)} kcal` });
     if (weights[ds] > 0) kgPts.push({ d: i + 1, v: weights[ds], title: `${i + 1} ${mName} – ${weights[ds]} kg` });
   });
