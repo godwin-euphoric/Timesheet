@@ -2022,7 +2022,7 @@ tr:hover .mob-yr-metric-th { background: #0D1628 !important; }
   .health-bp-form { flex-direction: column; }
 }
 
-/* ══ Health Tab ══════════════════════════════════════════════════════════════ */
+/* ══ BP and weight forms (Diet tab) ══════════════════════════════════════════════════════════════ */
 .health-bp-form {
   display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap;
 }

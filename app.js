@@ -55,7 +55,7 @@ const state = {
   habitsMonthCache: {},
   habitsCustom:     { wellness: [] },
   userRole:         null,
-  // Health tab (weight log)
+  // Diet tab weight log
   weightEntries:    null,
   weightCalories:   null,
   // 100 Days Challenge tab
@@ -374,7 +374,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-    ({ main: loadMainTab, monthly: loadMonthlyTab, yearly: loadYearlyTab, habits: loadHabitsTab, challenge100: loadChallenge100Tab, excelimport: loadExcelImportTab, goals: loadGoalsTab, drive: loadDriveTab, planner: loadPlannerTab, settings: loadSettingsTab, regimen: loadRegimenTab, admin: loadAdminTab, health: loadHealthTab })[btn.dataset.tab]?.();
+    ({ main: loadMainTab, monthly: loadMonthlyTab, yearly: loadYearlyTab, habits: loadHabitsTab, challenge100: loadChallenge100Tab, excelimport: loadExcelImportTab, goals: loadGoalsTab, drive: loadDriveTab, planner: loadPlannerTab, settings: loadSettingsTab, regimen: loadRegimenTab, admin: loadAdminTab })[btn.dataset.tab]?.();
   });
 });
 
@@ -6852,14 +6852,16 @@ async function populateDietSettingsFields() {
 
 function dietSleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
+const GEMINI_TIMEOUT_S = 30;
+
 async function callGemini(promptText) {
   const key = state.dietSettings?.geminiApiKey;
   if (!key) throw new Error('Gemini API key not configured in Diet Settings.');
-  let lastErr;
+  const errors = [];
   for (let mi = 0; mi < DIET_MODELS.length; mi++) {
     const model = DIET_MODELS[mi];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
+    const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_S * 1000);
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
@@ -6875,22 +6877,22 @@ async function callGemini(promptText) {
       );
       if (!res.ok) {
         const errTxt = await res.text();
-        lastErr = new Error(`Gemini ${model} error ${res.status}: ${errTxt}`);
+        let msg = errTxt;
+        try { msg = JSON.parse(errTxt).error.message; } catch {}
+        errors.push(`${model}: error ${res.status}: ${msg}`);
         if (mi < DIET_MODELS.length - 1) await dietSleep(800);
         continue;
       }
       const json = await res.json();
       return json.candidates?.[0]?.content?.parts?.[0]?.text || '';
     } catch (e) {
-      lastErr = e.name === 'AbortError'
-        ? new Error(`Gemini ${model} timed out after 10s`)
-        : e;
+      errors.push(`${model}: ${e.name === 'AbortError' ? `timed out after ${GEMINI_TIMEOUT_S}s` : e.message}`);
       if (mi < DIET_MODELS.length - 1) await dietSleep(1000);
     } finally {
       clearTimeout(timer);
     }
   }
-  throw lastErr || new Error('All Gemini models failed.');
+  throw new Error('All Gemini models failed.\n' + errors.join('\n'));
 }
 
 async function parseFoodWithAI(text) {
@@ -7110,7 +7112,9 @@ async function loadRegimenTab() {
   }
   gate.classList.add('hidden');
   content.classList.remove('hidden');
+  state.regMonthCache = {}; // food may have been logged on another device
   await renderRegDay(state.regDate);
+  await loadHealthLogs();
 }
 
 // ── Day rendering ──────────────────────────────────────────────────────────
@@ -7334,6 +7338,7 @@ async function logRegFood() {
     await renderRegDay(state.regDate);
     showToast('Logged: ' + items.map(i => i.name).join(', '));
   } catch (e) {
+    if (!inp.value) inp.value = text; // keep it so it can be retried
     showDietError(e, `Input: "${text}"`);
   } finally {
     spinner.classList.add('hidden');
@@ -7613,7 +7618,7 @@ function renderRegConditions(mode, junkOk, workoutOk, proteinOk, calorieOk) {
 
 async function recalcRegSummary(force = false) {
   await _recalcRegSummary(force);
-  await renderRegCharts();
+  await renderWeightViews();
 }
 
 async function _recalcRegSummary(force) {
@@ -8048,9 +8053,9 @@ async function shareFMTracker() {
 
 function applyRoleVisibility(role) {
   const showFor = {
-    timesheet: new Set(['main', 'monthly', 'yearly', 'habits', 'planner', 'settings', 'health']),
-    diet:      new Set(['regimen', 'settings', 'health']),
-    both:      new Set(['main', 'regimen', 'monthly', 'yearly', 'habits', 'planner', 'settings', 'health']),
+    timesheet: new Set(['main', 'monthly', 'yearly', 'habits', 'planner', 'settings']),
+    diet:      new Set(['regimen', 'settings']),
+    both:      new Set(['main', 'regimen', 'monthly', 'yearly', 'habits', 'planner', 'settings']),
   };
   const visible = showFor[role] || showFor.both;
   document.querySelectorAll('.tab-btn[data-tab]').forEach(btn => {
@@ -8311,7 +8316,7 @@ async function removeUser(uid, email) {
 }
 
 // ══════════════════════════════════════════════════════════════════════════
-//  WEIGHT LOG (Health tab)
+//  WEIGHT LOG (Diet tab)
 // ══════════════════════════════════════════════════════════════════════════
 // Weight log + calorie table + line chart. Stored under summary_data, where the old Summary tab kept it.
 
@@ -8342,14 +8347,14 @@ async function saveWeightEntry(dateStr, value) {
   const entries = await getWeightEntries();
   entries[dateStr] = num;
   showToast('Weight saved');
-  renderWeightSection();
+  await renderWeightViews();
 }
 
 async function deleteWeightEntry(dateStr) {
   await summaryWeightRef().update({ [`entries.${dateStr}`]: firebase.firestore.FieldValue.delete() });
   const entries = await getWeightEntries();
   delete entries[dateStr];
-  renderWeightSection();
+  await renderWeightViews();
 }
 
 async function addWeightEntry() {
@@ -8374,7 +8379,7 @@ async function saveWeightCalories(dateStr, field, value) {
   await getWeightEntries();
   const day = state.weightCalories[dateStr] || (state.weightCalories[dateStr] = {});
   if (clear) delete day[field]; else day[field] = num;
-  renderWeightSection();
+  await renderWeightViews();
 }
 
 function workoutKcal(workouts, weightKg) {
@@ -8403,6 +8408,14 @@ async function buildWeightRows() {
     rows.push({ date: d, burnt, eaten, deficit, calculated: prevWeight, entered: entries[d] ?? null });
   }
   return rows;
+}
+
+// Everything on the Diet tab that depends on weight and calories
+async function renderWeightViews() {
+  try {
+    await renderRegCharts();
+    await renderWeightSection();
+  } catch (e) { console.error('Weight render failed', e); }
 }
 
 async function renderWeightSection() {
@@ -8499,17 +8512,14 @@ function drawLineChart(canvas, series, xLabels) {
 }
 
 // ══════════════════════════════════════════════════════════════════════════
-//  HEALTH TAB
+//  BLOOD PRESSURE LOG (Diet tab)
 // ══════════════════════════════════════════════════════════════════════════
 
-async function loadHealthTab() {
+async function loadHealthLogs() {
   document.getElementById('health-bp-date').value = todayStr();
   const ud = await getUserData();
   renderBpTable(ud.bpLog || []);
-  const weightDateEl = document.getElementById('summary-weight-date');
-  if (weightDateEl && !weightDateEl.value) weightDateEl.value = todayStr();
-  state.regMonthCache = {}; // food may have been logged on another device
-  await renderWeightSection();
+  document.getElementById('summary-weight-date').value = todayStr();
   const weightScroll = document.getElementById('summary-weight-scroll');
   if (weightScroll) weightScroll.scrollTop = weightScroll.scrollHeight; // newest day is the last row
 }
