@@ -29,7 +29,19 @@ function formatMonth(m) {
   return new Date(y, mo - 1, 1).toLocaleString('en-GB', { month: 'long', year: 'numeric' });
 }
 
-const FITNESS_CAT  = 'Fitness';
+const _catClean = s => (s || '').replace(/[​-‍﻿]/g, '').replace(/[‐-―−]/g, '-').replace(/\s+/g, ' ').trim();
+const _catCanon = s => _catClean(s).toLowerCase();
+// Yearly view: look-alike names share one column, and "Fitness" (renamed to "Fitness & Body"
+// in Oct 2026) counts as the same category.
+const _yearCanon = s => /fitness/i.test(s) ? 'fitness' : _catCanon(s);
+function yearlyCategories(allData, months) {
+  const disp = new Map();
+  months.forEach(m => (allData[m].categories || []).forEach(c => {
+    const k = _yearCanon(c.category);
+    if (k && !disp.has(k)) disp.set(k, k === 'fitness' ? 'Fitness & Body' : _catClean(c.category));
+  }));
+  return [...disp.values()];
+}
 const MMA_SUBS = ['fitMMA', 'fitMMABoxing', 'fitMMAGrappling', 'fitMMAWrestling', 'fitMMAMuayThai'];
 
 // ── Firestore fetch ───────────────────────────────────────────────────────────
@@ -91,7 +103,7 @@ async function buildWorkbook(allData, userData) {
   {
     const yearMonths = months.filter(m => m <= curMonth);
     if (yearMonths.length) {
-      const allCats = [...new Set(yearMonths.flatMap(m => (allData[m].categories||[]).map(c=>c.category)))];
+      const allCats = yearlyCategories(allData, yearMonths);
       const ws = wb.addWorksheet('Yearly Overview');
       ws.getColumn(1).width=18; ws.getColumn(2).width=14;
       allCats.forEach((_,i)=>{ ws.getColumn(3+i).width=14; });
@@ -112,7 +124,7 @@ async function buildWorkbook(allData, userData) {
         for(let d=1;d<=endDay;d++){const dt=new Date(y,mo-1,d);const ds=`${month}-${String(d).padStart(2,'0')}`;if(dt.getDay()!==0&&dt.getDay()!==6&&!leavesSet.has(ds))wd++;}
         const ents=mData.entries||{};
         let mDone=0;
-        const catCells=allCats.map(cat=>{let done=0;Object.values(ents).forEach(dayE=>{done+=dayE[cat]||0;});done=Math.round(done*100)/100;mDone+=done;return done||'';});
+        const catCells=allCats.map(cat=>{const ck=_yearCanon(cat);let done=0;Object.values(ents).forEach(dayE=>{Object.entries(dayE).forEach(([k,v])=>{if(_yearCanon(k)===ck)done+=v||0;});});done=Math.round(done*100)/100;mDone+=done;return done||'';});
         let mWasted=0;Object.values(mData.wastedEntries||{}).forEach(arr=>arr.forEach(e=>{mWasted+=e.hours||0;}));mWasted=Math.round(mWasted*100)/100;
         const mbd=mData.fitnessBreakdown||{};
         const mGym=Object.values(mbd).filter(d=>(d.fitGYM||0)>0).length;

@@ -2111,8 +2111,8 @@ function renderYearlyMobile(allData, months, allCats, today, thead, tbody) {
     const catDone = {};
     let mDone = 0;
     allCats.forEach(cat => {
-      const ck = _catCanon(cat);
-      let done = 0; Object.values(ents).forEach(dayE => { Object.entries(dayE).forEach(([k, v]) => { if (_catCanon(k) === ck) done += v || 0; }); }); done = Math.round(done * 100) / 100;
+      const ck = _yearCanon(cat);
+      let done = 0; Object.values(ents).forEach(dayE => { Object.entries(dayE).forEach(([k, v]) => { if (_yearCanon(k) === ck) done += v || 0; }); }); done = Math.round(done * 100) / 100;
       catDone[cat] = done; mDone += done;
     });
     let mWasted = 0; Object.values(mData.wastedEntries || {}).forEach(arr => arr.forEach(e => { mWasted += e.hours || 0; })); mWasted = Math.round(mWasted * 100) / 100;
@@ -2193,12 +2193,7 @@ async function loadYearlyTab() {
     thead.innerHTML = '';
     tbody.innerHTML = '<tr><td colspan="3" class="empty">No data for this year yet.</td></tr>';
   } else {
-    const _catDisp = new Map();
-    months.forEach(m => (allData[m].categories || []).forEach(c => {
-      const k = _catCanon(c.category);
-      if (k && !_catDisp.has(k)) _catDisp.set(k, _catClean(c.category));
-    }));
-    const allCats = [..._catDisp.values()];
+    const allCats = yearlyCategories(allData, months);
 
     if (window.innerWidth <= 768) {
       renderYearlyMobile(allData, months, allCats, today, thead, tbody);
@@ -2235,15 +2230,15 @@ async function loadYearlyTab() {
       }
 
       const catMap = {};
-      (mData.categories || []).forEach(c => { const k = _catCanon(c.category); if (catMap[k] === undefined) catMap[k] = c.daily_target || 0; });
+      (mData.categories || []).forEach(c => { const k = _yearCanon(c.category); if (catMap[k] === undefined) catMap[k] = c.daily_target || 0; });
       const entries = mData.entries || {};
       let mDone = 0;
 
       const cells = allCats.map(cat => {
-        const ck = _catCanon(cat);
+        const ck = _yearCanon(cat);
         const target = Math.round((catMap[ck] || 0) * workingDays * 100) / 100;
         let done = 0;
-        Object.values(entries).forEach(dayE => { Object.entries(dayE).forEach(([k, v]) => { if (_catCanon(k) === ck) done += v || 0; }); });
+        Object.values(entries).forEach(dayE => { Object.entries(dayE).forEach(([k, v]) => { if (_yearCanon(k) === ck) done += v || 0; }); });
         done = Math.round(done * 100) / 100;
         colTotals[cat].done   += done;
         colTotals[cat].target += target;
@@ -4890,6 +4885,17 @@ async function scanOrphans() {
 // (collapses internal/edge spaces, unifies dash characters, ignores case) — globally consistent
 const _catClean = s => (s || '').replace(/[​-‍﻿]/g, '').replace(/[‐-―−]/g, '-').replace(/\s+/g, ' ').trim();
 const _catCanon = s => _catClean(s).toLowerCase();
+// Yearly view: look-alike names share one column, and "Fitness" (renamed to "Fitness & Body"
+// in Oct 2026) counts as the same category.
+const _yearCanon = s => /fitness/i.test(s) ? 'fitness' : _catCanon(s);
+function yearlyCategories(allData, months) {
+  const disp = new Map();
+  months.forEach(m => (allData[m].categories || []).forEach(c => {
+    const k = _yearCanon(c.category);
+    if (k && !disp.has(k)) disp.set(k, k === 'fitness' ? 'Fitness & Body' : _catClean(c.category));
+  }));
+  return [...disp.values()];
+}
 
 async function normalizeCategories() {
   if (!confirm('Merge duplicate / look-alike category names (extra spaces, dash style, casing) across ALL months? Your daily backups keep the old data.')) return;
@@ -5107,7 +5113,7 @@ async function downloadExcel() {
       const year = state.yearlyYear;
       const months = Object.keys(allData).filter(mo=>mo.startsWith(`${year}-`)).sort();
       if (months.length) {
-        const allCats = [...new Set(months.flatMap(mo=>(allData[mo].categories||[]).map(c=>c.category)))];
+        const allCats = yearlyCategories(allData, months);
         const ws = wb.addWorksheet(`Yearly ${year}`);
         ws.getColumn(1).width = 18; ws.getColumn(2).width = 14;
         allCats.forEach((_,i)=>{ ws.getColumn(3+i).width = 14; });
@@ -5132,7 +5138,7 @@ async function downloadExcel() {
           const ents = mData.entries||{};
           let mDone=0;
           const catCells = allCats.map(cat=>{
-            let done=0; Object.values(ents).forEach(dayE=>{done+=dayE[cat]||0;}); done=Math.round(done*100)/100; mDone+=done;
+            const ck=_yearCanon(cat); let done=0; Object.values(ents).forEach(dayE=>{Object.entries(dayE).forEach(([k,v])=>{if(_yearCanon(k)===ck)done+=v||0;});}); done=Math.round(done*100)/100; mDone+=done;
             return done||'';
           });
           let mWasted=0; Object.values(mData.wastedEntries||{}).forEach(arr=>arr.forEach(e=>{mWasted+=e.hours||0;})); mWasted=Math.round(mWasted*100)/100;
