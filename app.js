@@ -7305,7 +7305,7 @@ async function logRegFood() {
 
   const spinner = document.getElementById('reg-ai-spinner');
   const sendBtn = document.getElementById('reg-send-btn');
-  inp.value        = '';
+  if (sendBtn.disabled) return; // one request at a time
   spinner.classList.remove('hidden');
   sendBtn.disabled = true;
 
@@ -7319,6 +7319,7 @@ async function logRegFood() {
     const mData = await getRegMonthData(month);
     const day   = regDayState(mData, state.regDate);
 
+    const prevFoods = [...day.foods];
     for (const item of items) {
       day.foods.push({
         id:                 pId(),
@@ -7334,11 +7335,17 @@ async function logRegFood() {
       });
     }
 
-    await saveRegMonthData(month, mData);
+    try {
+      await saveRegMonthData(month, mData);
+    } catch (e) {
+      day.foods = prevFoods; // so a retry doesn't log it twice
+      throw e;
+    }
+    // Cleared only once saved, so any failure leaves the text in the box to retry
+    if (inp.value.trim() === text) inp.value = '';
     await renderRegDay(state.regDate);
     showToast('Logged: ' + items.map(i => i.name).join(', '));
   } catch (e) {
-    if (!inp.value) inp.value = text; // keep it so it can be retried
     showDietError(e, `Input: "${text}"`);
   } finally {
     spinner.classList.add('hidden');
