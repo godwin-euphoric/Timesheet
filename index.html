@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Check-in</title>
-  <link rel="stylesheet" href="style.css?v=134">
+  <link rel="stylesheet" href="style.css?v=135">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#1E1B4B">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -308,6 +308,26 @@
     <!-- Main content -->
     <div id="regimen-content" class="hidden">
 
+      <!-- Charts: mode (Custom mode only) left, calories and weight right -->
+      <div class="reg-charts">
+        <div id="reg-mode-chart-card" class="reg-chart-card hidden">
+          <div class="reg-chart-head">
+            <span>Mode this month</span>
+            <span class="reg-chart-key"><i style="background:#3987E5"></i>Reference</span>
+            <span class="reg-chart-key"><i style="background:#C8FF00"></i>Actual</span>
+          </div>
+          <div id="reg-mode-chart" class="reg-chart-box"></div>
+        </div>
+        <div class="reg-chart-card">
+          <div class="reg-chart-head">
+            <span>Calories &amp; weight</span>
+            <span class="reg-chart-key"><i style="background:#F59E0B"></i>Calories (left)</span>
+            <span class="reg-chart-key"><i style="background:#A78BFA"></i>Weight kg (right)</span>
+          </div>
+          <div id="reg-cal-chart" class="reg-chart-box"></div>
+        </div>
+      </div>
+
       <!-- Date navigation -->
       <div class="diet-date-nav">
         <button class="diet-date-arrow" onclick="regPrevDay()">&#8592;</button>
@@ -401,6 +421,7 @@
           Mode: <strong id="reg-mode-label">—</strong>
           <button type="button" class="reg-mode-change-link" onclick="document.querySelector('[data-tab=settings]').click()">Change in Settings</button>
         </div>
+        <div id="reg-mode-calc" class="reg-mode-indicator hidden">Mode Calculated: <strong id="reg-mode-calc-value">None</strong></div>
         <div id="reg-conditions-status" class="reg-conditions"></div>
         <textarea id="reg-summary-text" class="reg-summary-textarea" rows="6"
                   placeholder="Auto-fills once today's conditions are met — edit freely, or hit Regenerate to recompute."
@@ -725,7 +746,7 @@
 
     <div class="card settings-diet-only">
       <div class="card-title">🎯 Regimen Mode</div>
-      <p class="hint">Choose the mode used for the Diet tab's day summary. Pro+ additionally requires hitting your calorie target. Normal only needs any one workout.</p>
+      <p class="hint">Choose the mode used for the Diet tab's day summary. Pro+ additionally requires hitting your calorie target. Normal only needs any one workout. Custom works out Normal, Pro or Pro+ from what you log each day.</p>
       <div class="reg-mode-radio-row">
         <label class="reg-mode-radio">
           <input type="radio" name="reg-mode-radio" id="reg-mode-radio-pro" value="pro" onchange="saveRegimenMode('pro')">
@@ -738,6 +759,10 @@
         <label class="reg-mode-radio">
           <input type="radio" name="reg-mode-radio" id="reg-mode-radio-normal" value="normal" onchange="saveRegimenMode('normal')">
           Normal
+        </label>
+        <label class="reg-mode-radio">
+          <input type="radio" name="reg-mode-radio" id="reg-mode-radio-custom" value="custom" onchange="saveRegimenMode('custom')">
+          Custom
         </label>
       </div>
     </div>
@@ -948,7 +973,7 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v=172"></script>
+<script src="app.js?v=173"></script>
 <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/Timesheet/sw.js');
