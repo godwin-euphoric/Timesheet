@@ -7209,8 +7209,8 @@ function regCalcProteinFromSources(foods) {
 
 // ── Food cards ─────────────────────────────────────────────────────────────
 
-// A day's food counts in the graphs only once it's marked complete with
-// "Add to graph", so half-entered days aren't read as low calories. Earlier days always count.
+// A day's food counts in the calorie graph only once it's marked complete with
+// "Add to graph", so half-entered days aren't read as low calories (the mode grid doesn't wait for it). Earlier days always count.
 const REG_GRAPH_FROM = '2026-12-01';
 
 function regFoodInGraph(day, dateStr) {
@@ -7838,8 +7838,8 @@ async function renderRegCharts() {
       const want  = regExpectedLevel(i + 1);
       const day   = mData.days[ds] || {};
       const level = regModeLevel(regCalcMode(day));
-      // No entry, or food not added to the graph: no result. Today isn't a miss until it's over.
-      const counts = day.foods?.length ? regFoodInGraph(day, ds) : day.workouts?.length;
+      // No entry: no result. Today isn't a miss until it's over.
+      const counts = day.foods?.length || day.workouts?.length;
       const got    = counts && ds <= today && (level || ds < today) ? level : null;
       return `<div class="reg-day${ds === today ? ' today' : ''}" title="${i + 1} ${mName} – Expected: ${REG_LEVELS[want]}, Reality: ${got === null ? 'no entry' : REG_LEVELS[got]}">
         <div class="reg-day-half reg-lvl-${want}"><small>${i + 1}</small>${REG_LEVEL_SHORT[want]}</div>
