@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Check-in</title>
-  <link rel="stylesheet" href="style.css?v=136">
+  <link rel="stylesheet" href="style.css?v=137">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#1E1B4B">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -312,10 +312,13 @@
         <div id="reg-mode-chart-card" class="reg-chart-card hidden">
           <div class="reg-chart-head">
             <span>Mode this month</span>
-            <span class="reg-chart-key"><i style="background:#3987E5"></i>Reference</span>
-            <span class="reg-chart-key"><i style="background:#C8FF00"></i>Actual</span>
+            <span class="reg-chart-key"><i class="reg-lvl-1"></i>N Normal</span>
+            <span class="reg-chart-key"><i class="reg-lvl-2"></i>P Pro</span>
+            <span class="reg-chart-key"><i class="reg-lvl-3"></i>P+ Pro+</span>
+            <span class="reg-chart-key"><i class="reg-lvl-0"></i>– None</span>
+            <span class="reg-chart-key">Top: expected, bottom: reality</span>
           </div>
-          <div id="reg-mode-chart" class="reg-chart-box"></div>
+          <div id="reg-mode-chart" class="reg-day-grid"></div>
         </div>
         <div class="reg-chart-card">
           <div class="reg-chart-head">
@@ -392,6 +395,10 @@
           </div>
           <div id="reg-food-save-row" class="diet-food-save-row hidden">
             <button class="btn-primary diet-food-save-btn" onclick="saveRegFoodQtyChanges()">Save Changes</button>
+          </div>
+          <div id="reg-graph-row" class="reg-graph-row hidden">
+            <span id="reg-graph-note"></span>
+            <button id="reg-graph-btn" class="btn-primary" onclick="toggleRegGraph()">Add to graph</button>
           </div>
         </div>
       </div>
@@ -499,22 +506,15 @@
 
       <div class="card">
         <div class="card-title">📋 Weight Log</div>
-        <div id="summary-weight-scroll" class="table-scroll weight-table-scroll">
-          <table class="data-table weight-table">
+        <div class="table-scroll">
+          <table class="data-table">
             <thead>
-              <tr><th>Date</th><th>Calorie Burnt</th><th>Calorie Eaten</th><th>Calorie Deficit</th><th>Weight Calculated</th><th>Entered Weight</th></tr>
+              <tr><th>Date</th><th>Weight (kg)</th><th></th></tr>
             </thead>
             <tbody id="summary-weight-tbody">
-              <tr><td colspan="6" class="empty">No weight entries yet</td></tr>
+              <tr><td colspan="3" class="empty">No entries yet</td></tr>
             </tbody>
           </table>
-        </div>
-        <div class="chart-card">
-          <div class="chart-legend">
-            <span><i style="background:#C8FF00"></i>Weight Calculated</span>
-            <span><i style="background:#3987E5"></i>Entered Weight</span>
-          </div>
-          <canvas id="summary-weight-chart" class="chart-canvas"></canvas>
         </div>
       </div>
 
@@ -978,7 +978,7 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v=175"></script>
+<script src="app.js?v=176"></script>
 <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/Timesheet/sw.js');

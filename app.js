@@ -7128,6 +7128,7 @@ async function renderRegDay(dateStr) {
   document.getElementById('reg-date-label').textContent = formatDietDateLabel(dateStr);
   renderRegSummaryRing(day.foods, target);
   renderRegFoodCards(day.foods, dateStr);
+  renderRegGraphButton(day, dateStr);
   document.getElementById('reg-food-save-row')?.classList.add('hidden');
   renderRegWorkoutGrid();
   renderRegWorkoutList(day.workouts, dateStr);
@@ -7207,6 +7208,53 @@ function regCalcProteinFromSources(foods) {
 }
 
 // ── Food cards ─────────────────────────────────────────────────────────────
+
+// A day's food counts in the graphs only once it's marked complete with
+// "Add to graph", so half-entered days aren't read as low calories. Earlier days always count.
+const REG_GRAPH_FROM = '2026-12-01';
+
+function regFoodInGraph(day, dateStr) {
+  return dateStr < REG_GRAPH_FROM || !!day?.inGraph;
+}
+
+// The day's kcal for graphs, or null when there's none or it isn't added
+function regGraphKcal(day, dateStr) {
+  if (!regFoodInGraph(day, dateStr)) return null;
+  return dietCalcTotals(day?.foods || []).kcal || null;
+}
+
+function renderRegGraphButton(day, dateStr) {
+  document.getElementById('reg-graph-row')?.classList.toggle('hidden', !day.foods.length || dateStr < REG_GRAPH_FROM);
+  const btn  = document.getElementById('reg-graph-btn');
+  const note = document.getElementById('reg-graph-note');
+  if (!btn || !note) return;
+  btn.className    = day.inGraph ? 'btn-secondary' : 'btn-primary';
+  btn.textContent  = day.inGraph ? 'Remove from graph' : 'Add to graph';
+  note.textContent = day.inGraph ? '✓ Added to graph' : 'Not in graph yet. Add once all food is entered.';
+}
+
+async function toggleRegGraph() {
+  const dateStr = state.regDate;
+  const btn     = document.getElementById('reg-graph-btn');
+  const mData   = await getRegMonthData(dateStr.slice(0, 7));
+  const day     = regDayState(mData, dateStr);
+  const prev    = !!day.inGraph;
+  btn.disabled  = true;
+  day.inGraph   = !prev;
+  try {
+    await saveRegMonthData(dateStr.slice(0, 7), mData);
+    showToast(prev ? 'Removed from graph' : 'Added to graph');
+  } catch (e) {
+    day.inGraph = prev;
+    console.error('Graph save failed', e);
+    showToast('Could not save, try again');
+  } finally {
+    btn.disabled = false;
+  }
+  // Not a full day render: that would drop unsaved quantity edits
+  if (state.regDate === dateStr) renderRegGraphButton(day, dateStr);
+  await renderWeightViews();
+}
 
 function renderRegFoodCards(foods, dateStr) {
   const list = document.getElementById('reg-food-list');
@@ -7394,6 +7442,7 @@ async function deleteRegFood(dateStr, id) {
   const mData = await getRegMonthData(month);
   const day   = regDayState(mData, dateStr);
   day.foods   = day.foods.filter(f => f.id !== id);
+  if (!day.foods.length) day.inGraph = false; // starting over needs adding again
   await saveRegMonthData(month, mData);
   await renderRegDay(dateStr);
 }
@@ -7721,16 +7770,16 @@ async function calcRegSuccessDays(upToDate) {
 
 // ── Diet tab charts (month of the date being viewed) ───────────────────────
 
-// Custom mode's planned level per day: 1-5 Normal, 6-15 Pro, 16 onwards Pro+
-function regReferenceLevel(dayOfMonth) {
-  return dayOfMonth <= 5 ? 1 : dayOfMonth <= 15 ? 2 : 3;
-}
+// Custom mode's expected level for each date of the month: [last date, level]
+const REG_EXPECTED = [[6, 1], [11, 2], [13, 1], [18, 2], [20, 1], [25, 3], [27, 1], [30, 3], [31, 1]];
+const regExpectedLevel = dayOfMonth => REG_EXPECTED.find(([last]) => dayOfMonth <= last)[1];
 
 const REG_LEVELS = ['None', 'Normal', 'Pro', 'Pro+'];
+const REG_LEVEL_SHORT = ['–', 'N', 'P', 'P+'];
 const regModeLevel = mode => Math.max(0, ['', 'normal', 'pro', 'pro+'].indexOf(mode || ''));
 
-// Both charts share this frame. left/right axes: { ticks, y(v) → 0..1, fmt };
-// series: [{ color, axis, dash, points: [{ d, v, title }] }]
+// Chart frame. left/right axes: { ticks, y(v) → 0..1, fmt };
+// series: [{ color, axis, points: [{ d, v, title }] }]
 function regChartSvg(w, days, left, right, series) {
   const h = 210, pad = { l: 46, r: right ? 40 : 12, t: 12, b: 24 };
   const x  = d => pad.l + ((d - 1) / (days - 1)) * (w - pad.l - pad.r);
@@ -7746,8 +7795,8 @@ function regChartSvg(w, days, left, right, series) {
   }
   series.forEach(sr => {
     const pts = sr.points.map(p => ({ x: x(p.d), y: py(sr.axis, p.v), title: p.title }));
-    s += `<polyline points="${pts.map(p => `${p.x},${p.y}`).join(' ')}" fill="none" stroke="${sr.color}" stroke-width="2"${sr.dash ? ' stroke-dasharray="5 4"' : ''}/>`;
-    s += pts.map(p => (sr.dash ? '' : `<circle cx="${p.x}" cy="${p.y}" r="3" fill="${sr.color}"/>`)
+    s += `<polyline points="${pts.map(p => `${p.x},${p.y}`).join(' ')}" fill="none" stroke="${sr.color}" stroke-width="2"/>`;
+    s += pts.map(p => `<circle cx="${p.x}" cy="${p.y}" r="3" fill="${sr.color}"/>`
       + `<circle cx="${p.x}" cy="${p.y}" r="8" fill="transparent"><title>${escHtml(p.title)}</title></circle>`).join('');
   });
   return `<svg class="reg-chart" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${s}</svg>`;
@@ -7784,22 +7833,25 @@ async function renderRegCharts() {
   const mName  = new Date(y, m - 1, 1).toLocaleString('en', { month: 'short' });
 
   if (custom) {
-    const axis  = { ticks: [0, 1, 2, 3], y: v => v / 3, fmt: v => REG_LEVELS[v] };
-    const point = (v, i, what) => ({ d: i + 1, v, title: `${i + 1} ${mName} – ${what}: ${REG_LEVELS[v]}` });
-    const ref = dates.map((_, i) => point(regReferenceLevel(i + 1), i, 'Reference'));
-    const act = dates.flatMap((ds, i) => {
-      const lvl = regModeLevel(regCalcMode(mData.days[ds] || {}));
-      return ds > today || (ds === today && !lvl) ? [] : [point(lvl, i, 'Actual')]; // today isn't a miss until it's over
-    });
-    modeBox.innerHTML = regChartSvg(modeBox.clientWidth, days, axis, null, [
-      { color: '#C8FF00', axis, points: act },
-      { color: '#3987E5', axis, dash: true, points: ref },
-    ]);
+    // Both halves are coloured by level, so a day that matches is one colour
+    modeBox.innerHTML = dates.map((ds, i) => {
+      const want  = regExpectedLevel(i + 1);
+      const day   = mData.days[ds] || {};
+      const level = regModeLevel(regCalcMode(day));
+      // No entry, or food not added to the graph: no result. Today isn't a miss until it's over.
+      const counts = day.foods?.length ? regFoodInGraph(day, ds) : day.workouts?.length;
+      const got    = counts && ds <= today && (level || ds < today) ? level : null;
+      return `<div class="reg-day${ds === today ? ' today' : ''}" title="${i + 1} ${mName} – Expected: ${REG_LEVELS[want]}, Reality: ${got === null ? 'no entry' : REG_LEVELS[got]}">
+        <div class="reg-day-half reg-lvl-${want}"><small>${i + 1}</small>${REG_LEVEL_SHORT[want]}</div>
+        <div class="reg-day-half ${got === null ? '' : `reg-lvl-${got}`}">${got === null ? '' : REG_LEVEL_SHORT[got]}</div>
+      </div>`;
+    }).join('');
   }
 
   const kcalPts = [], kgPts = [];
   dates.forEach((ds, i) => {
-    const kcal = cals[ds]?.eatenEdit ?? dietCalcTotals(mData.days[ds]?.foods || []).kcal;
+    // Calories typed in the old weight table still apply to the days before the button existed
+    const kcal = (ds < REG_GRAPH_FROM ? cals[ds]?.eatenEdit : null) ?? regGraphKcal(mData.days[ds], ds);
     if (kcal > 0) kcalPts.push({ d: i + 1, v: kcal, title: `${i + 1} ${mName} – ${Math.round(kcal)} kcal` });
     if (weights[ds] > 0) kgPts.push({ d: i + 1, v: weights[ds], title: `${i + 1} ${mName} – ${weights[ds]} kg` });
   });
@@ -8325,14 +8377,7 @@ async function removeUser(uid, email) {
 // ══════════════════════════════════════════════════════════════════════════
 //  WEIGHT LOG (Diet tab)
 // ══════════════════════════════════════════════════════════════════════════
-// Weight log + calorie table + line chart. Stored under summary_data, where the old Summary tab kept it.
-
-const WEIGHT_START_DATE       = '2026-10-31';
-const WEIGHT_START_KG         = 76.5;
-const WEIGHT_MAINTENANCE_KCAL = 2200;
-const WEIGHT_KCAL_PER_KG      = 7000;
-// Estimated intensity per Diet tab workout: kcal = MET × kg × hours
-const WORKOUT_MET = { fitGYM: 5, fitMMA: 10, fitMMABoxing: 10, fitMMAGrappling: 10, fitMMAWrestling: 10, fitMMAMuayThai: 10, fitWalk: 3.5, fitCycle: 7, fitCricket: 5, fitSwim: 7, fitOthers: 4 };
+// Weights by date. Stored under summary_data, where the old Summary tab kept it.
 
 function summaryWeightRef() {
   return db.collection('users').doc(state.user.uid).collection('summary_data').doc('weight');
@@ -8371,52 +8416,6 @@ async function addWeightEntry() {
   valEl.value = '';
 }
 
-// Clearing the Entered Weight cell removes that day's entry.
-function saveWeightCell(dateStr, value) {
-  return value.trim() === '' ? deleteWeightEntry(dateStr) : saveWeightEntry(dateStr, value);
-}
-
-// field is 'burnt' or 'eatenEdit'. Clearing the cell goes back to the Diet tab's figure.
-async function saveWeightCalories(dateStr, field, value) {
-  const clear = value.trim() === '';
-  const num   = parseFloat(value);
-  if (!clear && (isNaN(num) || num < 0)) { showToast('Enter a valid calorie amount'); return; }
-  const stored = clear ? firebase.firestore.FieldValue.delete() : num;
-  await summaryWeightRef().set({ calories: { [dateStr]: { [field]: stored } } }, { merge: true });
-  await getWeightEntries();
-  const day = state.weightCalories[dateStr] || (state.weightCalories[dateStr] = {});
-  if (clear) delete day[field]; else day[field] = num;
-  await renderWeightViews();
-}
-
-function workoutKcal(workouts, weightKg) {
-  return Math.round(workouts.reduce((sum, w) =>
-    sum + (WORKOUT_MET[w.sub] || WORKOUT_MET.fitOthers) * weightKg * ((w.mins || 0) / 60), 0));
-}
-
-// One row per day, WEIGHT_START_DATE through today. A day with no calories logged
-// carries the previous calculated weight forward instead of counting as 0 eaten.
-async function buildWeightRows() {
-  const entries = await getWeightEntries();
-  const dates   = Object.keys(entries).sort();
-  const today   = todayStr();
-  const last    = dates[dates.length - 1] > today ? dates[dates.length - 1] : today;
-
-  const rows = [];
-  let prevWeight = WEIGHT_START_KG;
-  for (let d = WEIGHT_START_DATE; d <= last; d = challenge100AddDays(d, 1)) {
-    const mData   = await getRegMonthData(d.slice(0, 7));
-    const day     = mData.days[d] || {};
-    const cal     = state.weightCalories[d] || {};
-    const eaten   = cal.eatenEdit ?? (dietCalcTotals(day.foods || []).kcal || null);
-    const burnt   = cal.burnt ?? (workoutKcal(day.workouts || [], prevWeight) || null);
-    const deficit = eaten === null ? null : WEIGHT_MAINTENANCE_KCAL - eaten;
-    prevWeight -= ((deficit || 0) + (burnt || 0)) / WEIGHT_KCAL_PER_KG;
-    rows.push({ date: d, burnt, eaten, deficit, calculated: prevWeight, entered: entries[d] ?? null });
-  }
-  return rows;
-}
-
 // Everything on the Diet tab that depends on weight and calories
 async function renderWeightViews() {
   try {
@@ -8426,96 +8425,15 @@ async function renderWeightViews() {
 }
 
 async function renderWeightSection() {
-  const rows  = await buildWeightRows();
-  const tbody = document.getElementById('summary-weight-tbody');
-  if (tbody) {
-    // Saving a cell re-renders the table, so put the cursor back where Tab moved it
-    const focusId = document.activeElement?.id;
-    const cell = (id, value, onchange) => `<input type="number" id="${id}" class="weight-entry-input"
-      value="${value ?? ''}" onchange="${onchange}">`;
-    tbody.innerHTML = rows.length ? rows.map(r => `
-      <tr>
-        <td>${formatDietDateLabel(r.date)}</td>
-        <td>${cell(`weight-burnt-${r.date}`, r.burnt, `saveWeightCalories('${r.date}', 'burnt', this.value)`)}</td>
-        <td>${cell(`weight-eaten-${r.date}`, r.eaten, `saveWeightCalories('${r.date}', 'eatenEdit', this.value)`)}</td>
-        <td>${r.deficit ?? '—'}</td>
-        <td>${r.calculated.toFixed(2)}</td>
-        <td>${cell(`weight-entered-${r.date}`, r.entered, `saveWeightCell('${r.date}', this.value)`)}</td>
-      </tr>`).join('') : '<tr><td colspan="6" class="empty">No weight entries yet</td></tr>';
-    if (focusId) document.getElementById(focusId)?.focus();
-  }
-  renderWeightChart(rows);
-}
-
-function renderWeightChart(rows) {
-  const canvas = document.getElementById('summary-weight-chart');
-  if (!canvas) return;
-  const toPoints = key => rows.flatMap((r, i) => r[key] === null ? [] : [{ i, y: r[key] }]);
-  drawLineChart(canvas, [
-    { color: '#C8FF00', points: toPoints('calculated') },
-    { color: '#3987E5', points: toPoints('entered'), dots: true },
-  ], rows.map(r => formatDietDateLabel(r.date)));
-}
-
-// ── Generic canvas chart helpers ────────────────────────────────────────────
-
-function _chartSetup(canvas) {
-  const dpr = window.devicePixelRatio || 1;
-  const w = canvas.clientWidth || canvas.parentElement.clientWidth || 300;
-  const h = canvas.clientHeight || 180;
-  canvas.width  = w * dpr;
-  canvas.height = h * dpr;
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
-  return { ctx, w, h };
-}
-
-// series: [{ color, points: [{ i, y }], dots }], where i indexes into xLabels.
-// A series can skip days; its line joins the points it has.
-function drawLineChart(canvas, series, xLabels) {
-  const { ctx, w, h } = _chartSetup(canvas);
-  const values = series.flatMap(s => s.points.map(p => p.y));
-  if (values.length === 0) return;
-  const pad = { l: 36, r: 12, t: 12, b: 20 };
-  const minY = Math.min(...values), maxY = Math.max(...values);
-  const range = (maxY - minY) || 1;
-  const plotW = w - pad.l - pad.r, plotH = h - pad.t - pad.b;
-  const xAt = i => xLabels.length > 1 ? pad.l + (i / (xLabels.length - 1)) * plotW : pad.l + plotW / 2;
-  const yAt = y => h - pad.b - ((y - minY) / range) * plotH;
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(pad.l, pad.t); ctx.lineTo(pad.l, h - pad.b); ctx.lineTo(w - pad.r, h - pad.b);
-  ctx.stroke();
-
-  ctx.fillStyle = 'rgba(255,255,255,0.5)';
-  ctx.font = '10px sans-serif';
-  ctx.textAlign = 'right';
-  ctx.fillText(maxY.toFixed(2), pad.l - 6, pad.t + 8);
-  ctx.fillText(minY.toFixed(2), pad.l - 6, h - pad.b);
-  ctx.fillText(xLabels[xLabels.length - 1], w - pad.r, h - 4);
-  if (xLabels.length > 1) {
-    ctx.textAlign = 'left';
-    ctx.fillText(xLabels[0], pad.l, h - 4);
-  }
-
-  series.forEach(s => {
-    ctx.strokeStyle = s.color;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    s.points.forEach((p, n) => {
-      if (n === 0) ctx.moveTo(xAt(p.i), yAt(p.y)); else ctx.lineTo(xAt(p.i), yAt(p.y));
-    });
-    ctx.stroke();
-
-    if (!s.dots && s.points.length > 1) return;
-    ctx.fillStyle = s.color;
-    s.points.forEach(p => {
-      ctx.beginPath(); ctx.arc(xAt(p.i), yAt(p.y), 2.5, 0, Math.PI * 2); ctx.fill();
-    });
-  });
+  const entries = await getWeightEntries();
+  const tbody   = document.getElementById('summary-weight-tbody');
+  const dates   = Object.keys(entries).sort().reverse();
+  tbody.innerHTML = dates.length ? dates.map(d => `
+    <tr>
+      <td>${formatDate(d)}</td>
+      <td><strong>${entries[d]}</strong></td>
+      <td><button class="btn-danger" onclick="deleteWeightEntry('${d}')">✕</button></td>
+    </tr>`).join('') : '<tr><td colspan="3" class="empty">No entries yet</td></tr>';
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -8527,8 +8445,6 @@ async function loadHealthLogs() {
   const ud = await getUserData();
   renderBpTable(ud.bpLog || []);
   document.getElementById('summary-weight-date').value = todayStr();
-  const weightScroll = document.getElementById('summary-weight-scroll');
-  if (weightScroll) weightScroll.scrollTop = weightScroll.scrollHeight; // newest day is the last row
 }
 
 function renderBpTable(log) {

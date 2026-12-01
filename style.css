@@ -1931,6 +1931,22 @@ tr:hover .mob-yr-metric-th { background: #0D1628 !important; }
 }
 .reg-pp-row { background: rgba(34,197,94,0.12); }
 .reg-pp-row .reg-pp-cell { color: #22C55E; font-weight: 700; }
+.reg-day-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.reg-day { border-radius: 6px; overflow: hidden; background: rgba(255,255,255,0.06); }
+.reg-day.today { outline: 2px solid #fff; outline-offset: -1px; }
+.reg-day-half {
+  position: relative; height: 18px; display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; color: #0B1020;
+}
+.reg-day-half small { position: absolute; left: 4px; font-size: 9px; font-weight: 600; }
+.reg-lvl-0 { background: #F87171; }
+.reg-lvl-1 { background: #60A5FA; }
+.reg-lvl-2 { background: #F59E0B; }
+.reg-lvl-3 { background: #C8FF00; }
+.reg-graph-row {
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: flex-end;
+  padding: 10px 14px; font-size: 12px; color: var(--muted);
+}
 .reg-charts { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 16px; }
 .reg-chart-card {
   flex: 1 1 300px; min-width: 0; padding: 12px 14px;
@@ -2019,7 +2035,7 @@ tr:hover .mob-yr-metric-th { background: #0D1628 !important; }
   .diet-food-qty-row { flex-wrap: wrap; gap: 5px; }
   .settings-diet-form { flex-direction: column; }
   .access-gate-card { padding: 32px 24px; }
-  .health-bp-form { flex-direction: column; }
+  .card .health-bp-form { flex-direction: column; align-items: stretch; }
 }
 
 /* ══ BP and weight forms (Diet tab) ══════════════════════════════════════════════════════════════ */
@@ -2142,30 +2158,6 @@ tr:hover .mob-yr-metric-th { background: #0D1628 !important; }
   .data-table td { padding: 6px 6px; font-size: 11px; }
   .table-scroll  { -webkit-overflow-scrolling: touch; }
 }
-
-/* ══ Chart cards (weight log) ═════════════════════════════════════════════ */
-.chart-card {
-  background: var(--card2); border: 1px solid var(--border);
-  border-radius: 10px; padding: 12px; margin-top: 10px;
-}
-.chart-canvas { width: 100%; height: 180px; display: block; }
-
-.chart-legend { display: flex; gap: 16px; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
-.chart-legend span { display: flex; align-items: center; gap: 6px; }
-.chart-legend i { width: 12px; height: 3px; border-radius: 2px; }
-
-.weight-table-scroll { margin-top: 10px; max-height: 360px; overflow-y: auto; }
-.weight-table-scroll th { position: sticky; top: 0; z-index: 1; }
-.weight-table th, .weight-table td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.weight-table th:first-child, .weight-table td:first-child { text-align: left; }
-.weight-table .empty { text-align: center; }
-.weight-entry-input {
-  width: 64px; background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; padding: 4px 6px; color: var(--text); font-size: 13px; text-align: right;
-}
-.weight-entry-input:focus { border-color: var(--lime); outline: none; }
-.weight-entry-input::-webkit-outer-spin-button,
-.weight-entry-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 
 
 /* ══ FM Other "what was it" column (monthly table) ═══════════════════════════ */
