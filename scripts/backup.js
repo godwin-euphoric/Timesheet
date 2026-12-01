@@ -30,7 +30,7 @@ function formatMonth(m) {
 }
 
 const FITNESS_CAT  = 'Fitness';
-const FITNESS_SUBS = ['fitGYM', 'fitMMA', 'fitOthers'];
+const MMA_SUBS = ['fitMMA', 'fitMMABoxing', 'fitMMAGrappling', 'fitMMAWrestling', 'fitMMAMuayThai'];
 
 // ── Firestore fetch ───────────────────────────────────────────────────────────
 async function fetchAllData() {
@@ -116,7 +116,7 @@ async function buildWorkbook(allData, userData) {
         let mWasted=0;Object.values(mData.wastedEntries||{}).forEach(arr=>arr.forEach(e=>{mWasted+=e.hours||0;}));mWasted=Math.round(mWasted*100)/100;
         const mbd=mData.fitnessBreakdown||{};
         const mGym=Object.values(mbd).filter(d=>(d.fitGYM||0)>0).length;
-        const mMma=Object.values(mbd).filter(d=>(d.fitMMA||0)>0).length;
+        const mMma=Object.values(mbd).filter(d=>MMA_SUBS.some(s=>(d[s]||0)>0)).length;
         const row=ws.addRow([formatMonth(month),wd,...catCells,Math.round(mDone*100)/100||'',mWasted||'',mGym||'',mMma||'',mData.yearlyComment||'']);
         borderRow(row, 2+allCats.length+5);
       });

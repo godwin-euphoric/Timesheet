@@ -459,9 +459,9 @@ function loadMainCategories(data) {
   data.categories.forEach(c => {
     if (c.category === FITNESS_CAT) {
       // Replace Fitness with its splits so they can be logged directly
-      FITNESS_SUBS.forEach(sub => {
+      FITNESS_LOG_SUBS.forEach(sub => {
         const opt = document.createElement('option');
-        opt.value = sub; opt.textContent = sub;
+        opt.value = sub; opt.textContent = FITNESS_LABELS[sub] || sub;
         sel.appendChild(opt);
       });
       return;
@@ -1000,7 +1000,7 @@ async function loadMonthlySummary(data) {
 
   const bd = data.fitnessBreakdown || {};
   const gymDays = Object.values(bd).filter(d => (d.fitGYM || 0) > 0).length;
-  const mmaDays = Object.values(bd).filter(d => (d.fitMMA || 0) > 0).length;
+  const mmaDays = Object.values(bd).filter(isMmaDay).length;
 
   const wasteNote = data.wasteNote || '';
   const statsRow = document.getElementById('main-stats-row');
@@ -1538,10 +1538,15 @@ async function persistLeaves() {
 }
 
 const FITNESS_CAT  = 'Fitness';
-const FITNESS_SUBS = ['fitGYM', 'fitMMA', 'fitWalk', 'fitCycle', 'fitCricket', 'fitSwim', 'fitOthers'];
+// fitMMA predates the MMA splits: kept so past hours still count, but no longer offered for logging.
+const MMA_SUBS     = ['fitMMA', 'fitMMABoxing', 'fitMMAGrappling', 'fitMMAWrestling', 'fitMMAMuayThai'];
+const FITNESS_SUBS = ['fitGYM', ...MMA_SUBS, 'fitWalk', 'fitCycle', 'fitCricket', 'fitSwim', 'fitOthers'];
+const FITNESS_LOG_SUBS = FITNESS_SUBS.filter(s => s !== 'fitMMA');
+const isMmaDay = bd => MMA_SUBS.some(s => (bd[s] || 0) > 0);
 const FITNESS_LABELS = {
-  fitGYM: 'GYM', fitMMA: 'MMA', fitWalk: 'Walk', fitCycle: 'Cycle',
-  fitCricket: 'Cricket', fitSwim: 'Swim', fitOthers: 'Others',
+  fitGYM: 'GYM', fitMMA: 'MMA', fitMMABoxing: 'MMA Boxing', fitMMAGrappling: 'MMA Grappling',
+  fitMMAWrestling: 'MMA Wrestling', fitMMAMuayThai: 'MMA Muay Thai', fitWalk: 'Walk', fitCycle: 'Cycle',
+  fitCricket: 'Cricket', fitSwim: 'Swimming', fitOthers: 'Others',
 };
 
 // Social Media & Unwanted categories (replaces the old single "Wasted" field)
@@ -1674,7 +1679,7 @@ function renderMonthlyTableMobile(data) {
           const v = hrs > 0 ? hrs : '';
           return `<td class="editable-cell fitness-sub-cell mob-data-cell${di.we?' mob-we':''}${hrs>0?' cell-hrs':''}" data-date="${di.ds}" data-cat="${FITNESS_CAT}" data-sub="${sub}" data-hrs="${hrs}">${v}</td>`;
         }).join('');
-        tr.innerHTML = `<td class="mob-cat-th fitness-sub">${sub}</td>${cells}`;
+        tr.innerHTML = `<td class="mob-cat-th fitness-sub">${FITNESS_LABELS[sub] || sub}</td>${cells}`;
         tbody.appendChild(tr);
       });
       return;
@@ -1774,7 +1779,7 @@ async function renderMonthlyTable(data) {
   ).join('');
   const hasFmOther = categories.some(isFmOtherCat);
   const headerRow2 = hasFitness
-    ? FITNESS_SUBS.map(s => `<th class="fitness-sub">${s}</th>`).join('')
+    ? FITNESS_SUBS.map(s => `<th class="fitness-sub">${FITNESS_LABELS[s] || s}</th>`).join('')
     : '';
 
   const wastedGroupTh = `<th colspan="${WASTED_SUBS.length}" class="wasted-group">Social Media &amp; Unwanted</th>`;
@@ -1892,7 +1897,7 @@ async function renderMonthlyTable(data) {
   if (hasFitness) {
     const bd = data.fitnessBreakdown || {};
     const gymDays = Object.values(bd).filter(d => (d.fitGYM || 0) > 0).length;
-    const mmaDays = Object.values(bd).filter(d => (d.fitMMA || 0) > 0).length;
+    const mmaDays = Object.values(bd).filter(isMmaDay).length;
     const colSpan = 2 + (categories.length - 1) + FITNESS_SUBS.length + (hasFmOther ? 1 : 0) + 2 + 1 + WASTED_SUBS.length; // Date,Day + cats(fitness subs) + FM label + Total,Status,Sleep + wasted subs
     const fitTr = document.createElement('tr');
     fitTr.className = 'row-fitness-days';
@@ -2113,7 +2118,7 @@ function renderYearlyMobile(allData, months, allCats, today, thead, tbody) {
     let mWasted = 0; Object.values(mData.wastedEntries || {}).forEach(arr => arr.forEach(e => { mWasted += e.hours || 0; })); mWasted = Math.round(mWasted * 100) / 100;
     const mbd = mData.fitnessBreakdown || {};
     const mGym = Object.values(mbd).filter(d => (d.fitGYM || 0) > 0).length;
-    const mMma = Object.values(mbd).filter(d => (d.fitMMA || 0) > 0).length;
+    const mMma = Object.values(mbd).filter(isMmaDay).length;
     const mSleepSum = Math.round(Object.values(mData.sleep || {}).reduce((s, h) => s + (h || 0), 0) * 100) / 100;
     const mSleepAvg = endDay > 0 ? Math.round((mSleepSum / endDay) * 100) / 100 : 0;
     return { month, workingDays, catDone, mDone: Math.round(mDone * 100) / 100, mWasted, mGym, mMma, mSleepAvg, comment: mData.yearlyComment || '' };
@@ -2253,7 +2258,7 @@ async function loadYearlyTab() {
 
       const mbd = mData.fitnessBreakdown || {};
       const mGym = Object.values(mbd).filter(d => (d.fitGYM || 0) > 0).length;
-      const mMma = Object.values(mbd).filter(d => (d.fitMMA || 0) > 0).length;
+      const mMma = Object.values(mbd).filter(isMmaDay).length;
       const mSleepSum = Math.round(Object.values(mData.sleep || {}).reduce((s, h) => s + (h || 0), 0) * 100) / 100;
       const mSleepAvg = endDay > 0 ? Math.round((mSleepSum / endDay) * 100) / 100 : 0;
       const comment = mData.yearlyComment || '';
@@ -5044,7 +5049,7 @@ async function downloadExcel() {
       const productive = Math.round(Object.values(entries).flatMap(Object.values).reduce((a,b)=>a+b,0)*100)/100;
       const ebd = data.fitnessBreakdown || {};
       const gymDays = Object.values(ebd).filter(d => (d.fitGYM||0) > 0).length;
-      const mmaDays = Object.values(ebd).filter(d => (d.fitMMA||0) > 0).length;
+      const mmaDays = Object.values(ebd).filter(isMmaDay).length;
       const sleepTotal = Math.round(Object.values(data.sleep||{}).reduce((s,h)=>s+(h||0),0)*100)/100;
       ws.addRow([]);
       const wasteNoteExport = data.wasteNote || '';
@@ -5133,7 +5138,7 @@ async function downloadExcel() {
           let mWasted=0; Object.values(mData.wastedEntries||{}).forEach(arr=>arr.forEach(e=>{mWasted+=e.hours||0;})); mWasted=Math.round(mWasted*100)/100;
           const mbd2 = mData.fitnessBreakdown||{};
           const mGym = Object.values(mbd2).filter(d=>(d.fitGYM||0)>0).length;
-          const mMma = Object.values(mbd2).filter(d=>(d.fitMMA||0)>0).length;
+          const mMma = Object.values(mbd2).filter(isMmaDay).length;
           const mSleep = Math.round(Object.values(mData.sleep||{}).reduce((s,h)=>s+(h||0),0)*100)/100;
           const comment = mData.yearlyComment||'';
           const row = ws.addRow([formatMonth(month), workingDays, ...catCells, Math.round(mDone*100)/100||'', mWasted||'', mGym||'', mMma||'', mSleep||'', comment]);
@@ -7406,7 +7411,7 @@ function regStartMic() {
 function renderRegWorkoutGrid() {
   const grid = document.getElementById('reg-workout-grid');
   if (!grid) return;
-  grid.innerHTML = FITNESS_SUBS.map(sub => `
+  grid.innerHTML = FITNESS_LOG_SUBS.map(sub => `
     <div class="reg-workout-cell">
       <label for="reg-fit-${sub}">${escHtml(FITNESS_LABELS[sub] || sub)}</label>
       <input type="number" id="reg-fit-${sub}" class="reg-workout-min-input" min="0" step="1" placeholder="0">
@@ -7422,13 +7427,13 @@ function renderRegWorkoutList(workouts, dateStr) {
   const ds = escHtml(dateStr);
   list.innerHTML = workouts.map(w => `
     <div class="reg-workout-row">
-      <span>${escHtml(w.name)}</span>
+      <span>${escHtml(FITNESS_LABELS[w.sub] ? `${FITNESS_LABELS[w.sub]} ${w.mins}min` : w.name)}</span>
       <button class="reg-workout-del" onclick="deleteRegWorkout('${ds}','${w.id}')">×</button>
     </div>`).join('');
 }
 
 async function logRegWorkoutMinutes() {
-  const entries = FITNESS_SUBS
+  const entries = FITNESS_LOG_SUBS
     .map(sub => ({ sub, mins: parseFloat(document.getElementById(`reg-fit-${sub}`)?.value) || 0 }))
     .filter(e => e.mins > 0);
   if (!entries.length) { showToast('Enter minutes for at least one workout'); return; }
@@ -7437,6 +7442,7 @@ async function logRegWorkoutMinutes() {
   const month   = dateStr.slice(0, 7);
 
   const mainData = await getMonthData(month);
+  migrateHiddenFitnessHours(mainData);
   if (!mainData.fitnessBreakdown) mainData.fitnessBreakdown = {};
   if (!mainData.fitnessBreakdown[dateStr]) mainData.fitnessBreakdown[dateStr] = {};
   let addedHrs = 0;
@@ -7459,7 +7465,8 @@ async function logRegWorkoutMinutes() {
   renderRegWorkoutGrid();
   renderRegWorkoutList(day.workouts, dateStr);
   await recalcRegSummary();
-  showToast('Workout logged');
+  const hasFitnessCol = (mainData.categories || []).some(c => /fitness/i.test(c.category));
+  showToast(hasFitnessCol ? 'Workout logged' : 'Workout logged, but this month has no Fitness column in the Monthly tab');
 }
 
 async function deleteRegWorkout(dateStr, id) {
@@ -7473,6 +7480,7 @@ async function deleteRegWorkout(dateStr, id) {
   if (removed && removed.sub && FITNESS_SUBS.includes(removed.sub)) {
     const hrs = Math.round(((removed.mins || 0) / 60) * 100) / 100;
     const mainData = await getMonthData(month);
+    migrateHiddenFitnessHours(mainData);
     const prev = mainData.fitnessBreakdown?.[dateStr]?.[removed.sub] || 0;
     if (prev > 0) {
       const next = Math.max(0, Math.round((prev - hrs) * 100) / 100);
@@ -8164,7 +8172,7 @@ const WEIGHT_START_KG         = 76.5;
 const WEIGHT_MAINTENANCE_KCAL = 2200;
 const WEIGHT_KCAL_PER_KG      = 7000;
 // Estimated intensity per Diet tab workout: kcal = MET × kg × hours
-const WORKOUT_MET = { fitGYM: 5, fitMMA: 10, fitWalk: 3.5, fitCycle: 7, fitCricket: 5, fitSwim: 7, fitOthers: 4 };
+const WORKOUT_MET = { fitGYM: 5, fitMMA: 10, fitMMABoxing: 10, fitMMAGrappling: 10, fitMMAWrestling: 10, fitMMAMuayThai: 10, fitWalk: 3.5, fitCycle: 7, fitCricket: 5, fitSwim: 7, fitOthers: 4 };
 
 function summaryWeightRef() {
   return db.collection('users').doc(state.user.uid).collection('summary_data').doc('weight');
