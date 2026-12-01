@@ -329,8 +329,8 @@ function userRef() {
   return db.collection('users').doc(state.user.uid);
 }
 
-async function getUserData() {
-  if (state.userDataCache) return state.userDataCache;
+async function getUserData(fresh) {
+  if (state.userDataCache && !fresh) return state.userDataCache;
   const doc = await userRef().get();
   const data = doc.exists ? doc.data() : {};
   if (!data.fmCategories) data.fmCategories = [];
@@ -3972,6 +3972,7 @@ function renderChallenge100UploadBar(currentMonday) {
 function renderChallenge100Table(participants, progress) {
   const table = document.getElementById('challenge100-table');
   if (!table) return;
+  renderChallenge100Summary(participants, progress, state.userDataCache?.challenge100Frozen || []);
   const { mondays, currentMonday } = challenge100WeekContext();
   renderChallenge100UploadBar(currentMonday);
   // Baseline "week 0" column, prepended before the real weekly columns
@@ -4094,7 +4095,6 @@ async function challenge100ToggleFreeze(encodedName) {
   await saveUserData({ challenge100Frozen: userData.challenge100Frozen });
   renderChallenge100Table(userData.challenge100Participants, userData.challenge100Progress);
   showToast(idx === -1 ? `Froze ${name}` : `Unfroze ${name}`);
-  renderChallenge100Summary(userData.challenge100Participants, userData.challenge100Progress, userData.challenge100Frozen);
 }
 
 // Click-to-edit a participant's name — renames them everywhere (progress history + any
@@ -4205,10 +4205,36 @@ function challenge100AddDays(dateStr, days) {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
 
-async function challenge100GenerateSummary() {
-  const userData = await getUserData();
-  document.getElementById('c100-summary-card')?.classList.remove('hidden');
-  renderChallenge100Summary(userData.challenge100Participants, userData.challenge100Progress, userData.challenge100Frozen || []);
+// Re-reads the saved data, so entries made on another device show up too
+async function challenge100Refresh(btn) {
+  btn.disabled = true;
+  try {
+    const userData = await getUserData(true);
+    renderChallenge100Table(userData.challenge100Participants, userData.challenge100Progress);
+    renderChallenge100ReviewPanel();
+    showToast('Refreshed');
+  } catch (e) {
+    console.error('100 Days refresh failed', e);
+    showToast('Could not refresh, try again');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// The latest week (up to the current one) with an entry, so a week nobody has filled in yet
+// doesn't show everyone as having made no progress
+function challenge100LastEntryIdx(participants, progress, extended, currentIdx) {
+  for (let i = currentIdx; i > 0; i--) {
+    const week = progress[extended[i]] || {};
+    if (participants.some(p => week[p] !== undefined && week[p] !== null)) return i;
+  }
+  return currentIdx;
+}
+
+// 7 days = green, 5 or 6 = yellow, less = red. Anyone who has reached 100 is done, so green.
+function challenge100Status(r) {
+  if (r.cur >= 100 || r.diff >= 7) return 'green';
+  return r.diff >= 5 ? 'yellow' : 'red';
 }
 
 // Computes everything the summary needs from the current table state. Removal and Warning both
@@ -4217,7 +4243,8 @@ async function challenge100GenerateSummary() {
 // not that progress reset to zero. Shared by the on-screen render and the WhatsApp share text so
 // the two can never disagree.
 function challenge100ComputeSummary(participants, progress, frozen) {
-  const { extended, currentMonday, currentIdx } = challenge100WeekContext();
+  const { extended, currentIdx: todayIdx } = challenge100WeekContext();
+  const currentIdx = challenge100LastEntryIdx(participants, progress, extended, todayIdx);
 
   const rows = participants.map(name => {
     const cur   = challenge100CarryForward(progress, name, extended, currentIdx);
@@ -4234,9 +4261,9 @@ function challenge100ComputeSummary(participants, progress, frozen) {
   const warning = active.filter(r => r.matchesLast1 && !r.matchesLast2);
   const frozenNames = participants.filter(p => frozen.includes(p));
 
-  const green  = active.filter(r => r.diff >= 6).length;
-  const yellow = active.filter(r => r.diff === 5).length;
-  const red    = active.filter(r => r.diff < 5).length;
+  const green  = active.filter(r => challenge100Status(r) === 'green').length;
+  const yellow = active.filter(r => challenge100Status(r) === 'yellow').length;
+  const red    = active.filter(r => challenge100Status(r) === 'red').length;
 
   const sorted = [...active].sort((a, b) => b.cur - a.cur);
   let rank = 0, lastCount = null;
@@ -4247,7 +4274,7 @@ function challenge100ComputeSummary(participants, progress, frozen) {
 
   return {
     weekNum: currentIdx,
-    sunday: challenge100AddDays(currentMonday, -1),
+    sunday: challenge100AddDays(extended[currentIdx], -1),
     active, removal, warning, frozenNames, green, yellow, red, ranked,
   };
 }
@@ -4255,6 +4282,7 @@ function challenge100ComputeSummary(participants, progress, frozen) {
 function renderChallenge100Summary(participants, progress, frozen) {
   const container = document.getElementById('c100-summary-content');
   if (!container) return;
+  document.getElementById('c100-summary-card')?.classList.toggle('hidden', !participants.length);
   const s = challenge100ComputeSummary(participants, progress, frozen);
 
   // Session 1 — page-level header, shared across all sections below.
@@ -4263,6 +4291,17 @@ function renderChallenge100Summary(participants, progress, frozen) {
       <h3>🏆 Week ${s.weekNum} Summary — 🗓 Till Sunday ${challenge100DateLabel(s.sunday)}</h3>
       <button class="btn-secondary c100-share-btn" onclick="challenge100ShareSummary()">📤 Share to WhatsApp</button>
     </div>`;
+
+  // One box per active person, highest count first
+  const gridHtml = s.ranked.length ? `
+    <div class="c100-person-grid">
+      ${s.ranked.map(r => `
+        <div class="c100-person c100-person-${challenge100Status(r)}">
+          <div class="c100-person-name">${escHtml(r.name)}</div>
+          <div class="c100-person-count">${r.cur >= 100 ? '🏆 ' : ''}${r.cur}</div>
+          <div class="c100-person-diff">${r.diff >= 0 ? '+' : ''}${r.diff}</div>
+        </div>`).join('')}
+    </div>` : '';
 
   // Session 2 — Removal section: new candidates (freeze) plus already-frozen members (unfreeze).
   // Empty entirely when there's nothing to show in either list.
@@ -4327,7 +4366,7 @@ function renderChallenge100Summary(participants, progress, frozen) {
         <td></td>
         <td></td>
       </tr>`;
-    const dot = r.diff >= 6 ? 'green' : r.diff === 5 ? 'yellow' : 'red';
+    const dot = challenge100Status(r);
     return `
       <tr>
         <td>${r.rank}</td>
@@ -4376,7 +4415,7 @@ function renderChallenge100Summary(participants, progress, frozen) {
       </div>
     </div>`;
 
-  container.innerHTML = headerHtml + removalHtml + warningHtml + overviewHtml + rankHtml + daysLeftHtml;
+  container.innerHTML = headerHtml + gridHtml + removalHtml + warningHtml + overviewHtml + rankHtml + daysLeftHtml;
 }
 
 // Plain-text rendering of the same summary for WhatsApp. WhatsApp text messages ignore HTML, and
