@@ -725,7 +725,7 @@
 
     <div class="card settings-diet-only">
       <div class="card-title">🎯 Regimen Mode</div>
-      <p class="hint">Choose the mode used for the Diet tab's day summary. Pro+ additionally requires hitting your calorie target.</p>
+      <p class="hint">Choose the mode used for the Diet tab's day summary. Pro+ additionally requires hitting your calorie target. Normal only needs any one workout.</p>
       <div class="reg-mode-radio-row">
         <label class="reg-mode-radio">
           <input type="radio" name="reg-mode-radio" id="reg-mode-radio-pro" value="pro" onchange="saveRegimenMode('pro')">
@@ -734,6 +734,10 @@
         <label class="reg-mode-radio">
           <input type="radio" name="reg-mode-radio" id="reg-mode-radio-proplus" value="pro+" onchange="saveRegimenMode('pro+')">
           Pro+
+        </label>
+        <label class="reg-mode-radio">
+          <input type="radio" name="reg-mode-radio" id="reg-mode-radio-normal" value="normal" onchange="saveRegimenMode('normal')">
+          Normal
         </label>
       </div>
     </div>
@@ -944,7 +948,7 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v=171"></script>
+<script src="app.js?v=172"></script>
 <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/Timesheet/sw.js');

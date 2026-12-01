@@ -6840,6 +6840,8 @@ async function populateDietSettingsFields() {
 
   const proEl     = document.getElementById('reg-mode-radio-pro');
   const proPlusEl = document.getElementById('reg-mode-radio-proplus');
+  const normalEl  = document.getElementById('reg-mode-radio-normal');
+  if (normalEl) normalEl.checked = ud.regimenMode === 'normal';
   if (proEl)     proEl.checked     = ud.regimenMode === 'pro';
   if (proPlusEl) proPlusEl.checked = ud.regimenMode === 'pro+';
 }
@@ -7078,7 +7080,7 @@ function regDayState(mData, dateStr) {
   if (!d.foods)    d.foods    = [];
   if (!d.workouts) d.workouts = [];
   if (!d.junk)     d.junk     = null;
-  if (!d.mode)     d.mode     = 'pro+';
+  if (!d.mode)     d.mode     = state.dietSettings?.regimenMode || 'pro+';
   if (!d.summary)  d.summary  = '';
   return d;
 }
@@ -7099,7 +7101,7 @@ async function loadRegimenTab() {
     return;
   }
   if (!regimenMode) {
-    if (gateMsg) gateMsg.innerHTML = 'Select your <strong>Regimen Mode</strong> (Pro or Pro+) in Settings → Regimen Mode to enable the Diet tab.';
+    if (gateMsg) gateMsg.innerHTML = 'Select your <strong>Regimen Mode</strong> (Pro, Pro+ or Normal) in Settings → Regimen Mode to enable the Diet tab.';
     gate.classList.remove('hidden');
     content.classList.add('hidden');
     return;
@@ -7519,19 +7521,27 @@ async function setRegJunk(val) {
   await recalcRegSummary();
 }
 
-// ── Pro / Pro+ mode & summary ──────────────────────────────────────────────
+// ── Pro / Pro+ / Normal mode & summary ──────────────────────────────────────────────
 // Mode is a global per-user setting (Settings → Regimen Mode), not chosen per day.
+
+const REG_MODE_LABELS = { pro: 'Pro', 'pro+': 'Pro+', normal: 'Normal' };
+
+// Normal: any workout is enough. Pro: + no junk and protein. Pro+: + calorie target.
+function regDayMet(mode, junkOk, workoutOk, proteinOk, calorieOk) {
+  if (mode === 'normal') return workoutOk;
+  return junkOk && workoutOk && proteinOk && (mode !== 'pro+' || calorieOk);
+}
 
 function renderRegModeLabel(mode) {
   const el = document.getElementById('reg-mode-label');
-  if (el) el.textContent = mode === 'pro+' ? 'Pro+' : mode === 'pro' ? 'Pro' : '—';
+  if (el) el.textContent = REG_MODE_LABELS[mode] || '—';
 }
 
 async function saveRegimenMode(mode) {
   await saveUserData({ regimenMode: mode });
   if (!state.dietSettings) state.dietSettings = {};
   state.dietSettings.regimenMode = mode;
-  showToast(`Regimen mode set to ${mode === 'pro+' ? 'Pro+' : 'Pro'}`);
+  showToast(`Regimen mode set to ${REG_MODE_LABELS[mode]}`);
   await renderRegDay(state.regDate);
 }
 
@@ -7568,7 +7578,7 @@ function shareRegSummaryToWhatsapp() {
 function renderRegConditions(mode, junkOk, workoutOk, proteinOk, calorieOk) {
   const el = document.getElementById('reg-conditions-status');
   if (!el) return;
-  const rows = [
+  const rows = mode === 'normal' ? [['Workout logged', workoutOk]] : [
     ['No junk food', junkOk],
     ['Workout logged', workoutOk],
     ['Protein from sources', proteinOk],
@@ -7590,7 +7600,8 @@ async function recalcRegSummary(force = false) {
   const pTarget = getProteinTarget();
   const totals  = dietCalcTotals(day.foods);
 
-  day.mode = state.dietSettings?.regimenMode || day.mode || 'pro+';
+  // Past days keep the mode they were done in, so switching modes can't change old results
+  if (dateStr === todayStr()) day.mode = state.dietSettings?.regimenMode || day.mode || 'pro+';
   renderRegModeLabel(day.mode);
 
   const junkOk    = day.junk === 'no';
@@ -7598,9 +7609,7 @@ async function recalcRegSummary(force = false) {
   const proteinOk = (state.regProteinSources || []).length > 0 && regCalcProteinFromSources(day.foods) >= pTarget;
   const calorieOk = totals.kcal > 0 && totals.kcal <= target;
 
-  const met = day.mode === 'pro+'
-    ? (junkOk && workoutOk && proteinOk && calorieOk)
-    : (junkOk && workoutOk && proteinOk);
+  const met = regDayMet(day.mode, junkOk, workoutOk, proteinOk, calorieOk);
 
   renderRegConditions(day.mode, junkOk, workoutOk, proteinOk, calorieOk);
 
@@ -7616,11 +7625,10 @@ async function recalcRegSummary(force = false) {
   const dayNum = await calcRegSuccessDays(dateStr);
   document.getElementById('reg-day-count-num').textContent = dayNum;
   document.getElementById('reg-day-line')?.classList.remove('hidden');
-  const modeLabel = day.mode === 'pro+' ? 'Pro+' : 'Pro';
+  const modeLabel = REG_MODE_LABELS[day.mode] || 'Pro';
   const lines = [
     `Day ${dayNum} (${modeLabel}) 💪`,
-    'Protein ✅',
-    'No Junk ✅',
+    ...(day.mode === 'normal' ? [] : ['Protein ✅', 'No Junk ✅']),
     day.workouts.map(w => w.name).join(', ') + ' 🏃',
   ];
   if (day.mode === 'pro+') lines.push(`Calorie target (${target}) ✅`);
@@ -7636,7 +7644,9 @@ async function recalcRegSummary(force = false) {
 // a visual element).
 // Some completed days were never logged, so the count is pinned at a known day
 // and only days after it are counted on top.
-const REG_DAY_BASELINE = { date: '2026-11-10', day: 80 };
+const REG_DAY_BASELINE = { from: '2026-11-10', after: '2026-11-10', day: 80 };
+// The admin restarted at Day 1 on this date; earlier dates keep their old numbers.
+const REG_DAY_RESTART  = { from: '2026-12-01', after: '2026-11-30', day: 0 };
 
 async function calcRegSuccessDays(upToDate) {
   const target  = getCalorieTarget();
@@ -7644,23 +7654,21 @@ async function calcRegSuccessDays(upToDate) {
   let y = 2026, m = 6;
   const limit = upToDate || todayStr();
   const [ey, em] = limit.slice(0, 7).split('-').map(Number);
-  const fromBaseline = limit >= REG_DAY_BASELINE.date;
-  if (fromBaseline) [y, m] = REG_DAY_BASELINE.date.slice(0, 7).split('-').map(Number);
-  let count = fromBaseline ? REG_DAY_BASELINE.day : 0;
+  const base = isAdmin() && limit >= REG_DAY_RESTART.from ? REG_DAY_RESTART
+    : limit >= REG_DAY_BASELINE.from ? REG_DAY_BASELINE : null;
+  if (base) [y, m] = base.from.slice(0, 7).split('-').map(Number);
+  let count = base ? base.day : 0;
   while (y < ey || (y === ey && m <= em)) {
     const month = `${y}-${String(m).padStart(2, '0')}`;
     const mData = await getRegMonthData(month);
     for (const [ds, d] of Object.entries(mData.days || {})) {
-      if (ds > limit || (fromBaseline && ds <= REG_DAY_BASELINE.date)) continue;
+      if (ds > limit || (base && ds <= base.after)) continue;
       const totals    = dietCalcTotals(d.foods || []);
       const junkOk    = d.junk === 'no';
       const workoutOk = (d.workouts || []).length > 0;
       const proteinOk = (state.regProteinSources || []).length > 0 && regCalcProteinFromSources(d.foods || []) >= pTarget;
       const calorieOk = totals.kcal > 0 && totals.kcal <= target;
-      const met = (d.mode || 'pro+') === 'pro+'
-        ? (junkOk && workoutOk && proteinOk && calorieOk)
-        : (junkOk && workoutOk && proteinOk);
-      if (met) count++;
+      if (regDayMet(d.mode || 'pro+', junkOk, workoutOk, proteinOk, calorieOk)) count++;
     }
     m++; if (m > 12) { y++; m = 1; }
   }
