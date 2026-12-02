@@ -824,17 +824,28 @@ input.c100-name-edit-input {
 .c100-summary-section {
   background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
 }
-.c100-person-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px;
+.c100-board {
+  max-width: 440px; margin: 14px auto; padding: 12px; box-sizing: border-box;
+  background: var(--card2); border: 1px solid var(--border); border-radius: 14px;
 }
-.c100-summary-header + .c100-person-grid { margin: 14px 0; }
-.c100-person { border-radius: 10px; padding: 10px 8px; text-align: center; border: 1px solid currentColor; min-width: 0; }
-.c100-person-name  { font-size: 12px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
-.c100-person-count { font-size: 20px; font-weight: 700; margin-top: 4px; color: var(--text); }
-.c100-person-diff  { font-size: 13px; font-weight: 700; }
-.c100-person-green  { background: var(--green-bg); color: var(--green); }
-.c100-person-yellow { background: var(--amber-bg); color: var(--amber); }
-.c100-person-red    { background: var(--red-bg);   color: var(--red); }
+.c100-board-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; font-size: 14px; color: var(--text); }
+.c100-board-head span { font-size: 12px; color: var(--muted); }
+.c100-group { margin-top: 8px; }
+.c100-group-green  { --c: var(--green); --bg: var(--green-bg); }
+.c100-group-yellow { --c: var(--amber); --bg: var(--amber-bg); }
+.c100-group-red    { --c: var(--red);   --bg: var(--red-bg); }
+.c100-group-title { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--c); padding: 0 8px 3px 2px; }
+.c100-group-list { display: grid; gap: 3px; }
+.c100-group-done { grid-template-columns: 1fr 1fr; }
+/* The stronger part of each row is the count out of 100 */
+.c100-person {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 8px; border-radius: 6px;
+  font-size: 13px; line-height: 18px; color: var(--text); background-color: var(--bg);
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--c) 18%, transparent) var(--p), transparent var(--p));
+}
+.c100-person-name  { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.c100-person-count { width: 28px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.c100-person-diff  { width: 28px; text-align: right; font-weight: 700; color: var(--c); font-variant-numeric: tabular-nums; }
 .c100-summary-note { font-size: 13px; font-weight: 600; color: var(--text); margin: 10px 0 0; }
 .c100-summary-section h4 { margin: 0 0 4px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
 .c100-summary-count {
