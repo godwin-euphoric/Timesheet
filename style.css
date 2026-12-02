@@ -824,6 +824,8 @@ input.c100-name-edit-input {
 .c100-summary-section {
   background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
 }
+.c100-board-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
+.c100-board-actions + .c100-board { margin-top: 8px; }
 .c100-board {
   max-width: 440px; margin: 14px auto; padding: 12px; box-sizing: border-box;
   background: var(--card2); border: 1px solid var(--border); border-radius: 14px;
@@ -836,8 +838,8 @@ input.c100-name-edit-input {
   font-size: 13px; line-height: 18px; color: var(--text); background: var(--bg);
 }
 .c100-person-green  { --c: var(--green); --bg: var(--green-bg); }
-.c100-person-yellow { --c: var(--amber); --bg: var(--amber-bg); }
-.c100-person-red    { --c: var(--red);   --bg: var(--red-bg); }
+.c100-person-yellow { --c: #FDE047; --bg: #6B5600; }
+.c100-person-red    { --c: #FCA5A5; --bg: #6E1B1B; }
 .c100-person-name  { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .c100-person-count { min-width: 28px; white-space: nowrap; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .c100-person-diff  { width: 28px; text-align: right; font-weight: 700; color: var(--c); font-variant-numeric: tabular-nums; }

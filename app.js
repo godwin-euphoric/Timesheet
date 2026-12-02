@@ -4304,6 +4304,9 @@ function renderChallenge100Summary(participants, progress, frozen) {
         </div>`).join('')}
     </div>`;
   const gridHtml = s.ranked.length ? `
+    <div class="c100-board-actions">
+      <button class="btn-secondary c100-share-btn" onclick="challenge100ShareImages(this)">🖼 Share as image</button>
+    </div>
     <div class="c100-board">
       <div class="c100-board-head">
         <strong>100 Days Challenge · Week ${s.weekNum}</strong>
@@ -4425,6 +4428,108 @@ function renderChallenge100Summary(participants, progress, frozen) {
     </div>`;
 
   container.innerHTML = headerHtml + gridHtml + removalHtml + warningHtml + overviewHtml + rankHtml + daysLeftHtml;
+}
+
+// Row colours for the shared images, matching the on-screen card
+const C100_IMG_COLORS = {
+  green:  { bg: '#0D2E1A', fg: '#4ADE80' },
+  yellow: { bg: '#6B5600', fg: '#FDE047' },
+  red:    { bg: '#6E1B1B', fg: '#FCA5A5' },
+};
+const C100_IMG_MAX_ROWS = 25; // more people than this are split over two images
+
+// Draws the status card as PNG images, splitting a long list evenly into two or more
+async function challenge100BuildImages(s) {
+  // One image for a short list, otherwise two (more only for a very long list)
+  const parts = s.ranked.length <= C100_IMG_MAX_ROWS ? 1 : Math.max(2, Math.ceil(s.ranked.length / 35));
+  const per   = Math.ceil(s.ranked.length / parts);
+  const W = 1080, PAD = 36, ROW = 60, GAP = 6, HEAD = 120, font = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  const blobs = [];
+  for (let p = 0; p < parts; p++) {
+    const rows = s.ranked.slice(p * per, (p + 1) * per);
+    // The first image starts with the Overall Status counts
+    const top = p === 0 ? 100 + 3 * (ROW + GAP) + 24 : 0;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = HEAD + top + rows.length * (ROW + GAP) + PAD - GAP;
+    const g = c.getContext('2d');
+    const box = (y, color) => {
+      g.fillStyle = color;
+      g.beginPath(); g.roundRect ? g.roundRect(PAD, y, W - PAD * 2, ROW, 12) : g.rect(PAD, y, W - PAD * 2, ROW); g.fill();
+    };
+    g.fillStyle = '#1C2A42'; g.fillRect(0, 0, c.width, c.height);
+    g.textBaseline = 'middle';
+    g.fillStyle = '#E8EEF8'; g.font = `700 38px ${font}`;
+    g.fillText(`100 Days Challenge · Week ${s.weekNum}`, PAD, 52);
+    g.fillStyle = '#7A90B0'; g.font = `500 28px ${font}`;
+    g.fillText(`Till Sunday ${challenge100DateLabel(s.sunday)}${parts > 1 ? `  ·  ${p + 1} of ${parts}` : ''}`, PAD, 94);
+    if (p === 0) {
+      g.textAlign = 'left';
+      g.fillStyle = '#E8EEF8'; g.font = `700 32px ${font}`;
+      g.fillText('📊 Overall Status', PAD, HEAD + 18);
+      g.fillStyle = '#7A90B0'; g.font = `500 28px ${font}`;
+      g.fillText('Total active: ', PAD, HEAD + 64);
+      const lw = g.measureText('Total active: ').width;
+      g.fillStyle = '#E8EEF8'; g.font = `700 28px ${font}`;
+      g.fillText(String(s.active.length), PAD + lw, HEAD + 64);
+      [['green', '🟢 Green', s.green], ['yellow', '🟡 Yellow', s.yellow], ['red', '🔴 Red', s.red]].forEach(([k, label, n], i) => {
+        const col = C100_IMG_COLORS[k], y = HEAD + 100 + i * (ROW + GAP), mid = y + ROW / 2;
+        box(y, col.bg);
+        g.fillStyle = col.fg; g.font = `700 30px ${font}`;
+        g.textAlign = 'left';  g.fillText(label, PAD + 22, mid);
+        g.textAlign = 'right'; g.fillText(String(n), W - PAD - 22, mid);
+      });
+    }
+    rows.forEach((r, i) => {
+      const col = C100_IMG_COLORS[challenge100Status(r)];
+      const y = HEAD + top + i * (ROW + GAP);
+      box(y, col.bg);
+      const mid = y + ROW / 2;
+      g.textAlign = 'right';
+      g.fillStyle = col.fg; g.font = `700 30px ${font}`;
+      g.fillText(`${r.diff >= 0 ? '+' : ''}${r.diff}`, W - PAD - 22, mid);
+      g.fillStyle = '#FFFFFF';
+      const count = `${r.cur >= 100 ? '🏆 ' : ''}${r.cur}`;
+      g.fillText(count, W - PAD - 110, mid);
+      // Long names are cut short with … so they never run into the numbers
+      g.textAlign = 'left'; g.font = `600 30px ${font}`;
+      const maxW = W - PAD * 2 - 44 - 110 - g.measureText(count).width - 20;
+      let name = r.name;
+      if (g.measureText(name).width > maxW) {
+        while (name.length > 1 && g.measureText(name + '…').width > maxW) name = name.slice(0, -1);
+        name += '…';
+      }
+      g.fillText(name, PAD + 22, mid);
+    });
+    blobs.push(await new Promise(res => c.toBlob(res, 'image/png')));
+  }
+  return blobs;
+}
+
+// Opens the phone's share sheet with the image(s) so they can go straight to WhatsApp.
+// Where sharing files isn't possible (most desktops) the images are downloaded instead.
+async function challenge100ShareImages(btn) {
+  btn.disabled = true;
+  try {
+    const userData = await getUserData();
+    const s = challenge100ComputeSummary(userData.challenge100Participants, userData.challenge100Progress, userData.challenge100Frozen || []);
+    const blobs = await challenge100BuildImages(s);
+    const files = blobs.map((b, i) => new File([b], `100-days-week-${s.weekNum}${blobs.length > 1 ? `-${i + 1}` : ''}.png`, { type: 'image/png' }));
+    if (navigator.canShare?.({ files })) {
+      try { await navigator.share({ files }); } catch (e) { if (e.name !== 'AbortError') throw e; }
+      return;
+    }
+    files.forEach(f => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    });
+    showToast(files.length > 1 ? `Saved ${files.length} images, send them in WhatsApp` : 'Image saved, send it in WhatsApp');
+  } catch (e) {
+    console.error('100 Days image share failed', e);
+    showToast('Could not share the image, try again');
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 // Plain-text rendering of the same summary for WhatsApp. WhatsApp text messages ignore HTML, and
