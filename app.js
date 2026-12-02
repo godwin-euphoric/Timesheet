@@ -4292,28 +4292,17 @@ function renderChallenge100Summary(participants, progress, frozen) {
       <button class="btn-secondary c100-share-btn" onclick="challenge100ShareSummary()">📤 Share to WhatsApp</button>
     </div>`;
 
-  // Phone-shaped card that fits one screenshot: people grouped by colour, highest count first
-  const groupsHtml = [
-    ['green',  '🏆 Completed 100', r => r.cur >= 100],
-    ['green',  '🟢 7 days',        r => r.cur < 100 && challenge100Status(r) === 'green'],
-    ['yellow', '🟡 5–6 days',      r => challenge100Status(r) === 'yellow'],
-    ['red',    '🔴 Below 5 days',  r => challenge100Status(r) === 'red'],
-  ].map(([color, title, match]) => {
-    const list = s.ranked.filter(match);
-    if (!list.length) return '';
-    const done = list[0].cur >= 100;
-    return `
-      <div class="c100-group c100-group-${color}">
-        <div class="c100-group-title"><span>${title}</span><span>${list.length}</span></div>
-        <div class="c100-group-list${done ? ' c100-group-done' : ''}">
-          ${list.map(r => `
-            <div class="c100-person" style="--p:${Math.max(0, Math.min(100, r.cur))}%">
-              <span class="c100-person-name">${escHtml(r.name)}</span>
-              ${done ? '' : `<span class="c100-person-count">${r.cur}</span><span class="c100-person-diff">${r.diff >= 0 ? '+' : ''}${r.diff}</span>`}
-            </div>`).join('')}
-        </div>
-      </div>`;
-  }).join('');
+  // Phone-shaped card that fits one screenshot: one row per person, highest count first,
+  // coloured by how many days they did
+  const groupsHtml = `
+    <div class="c100-group-list">
+      ${s.ranked.map(r => `
+        <div class="c100-person c100-person-${challenge100Status(r)}">
+          <span class="c100-person-name">${escHtml(r.name)}</span>
+          <span class="c100-person-count">${r.cur >= 100 ? '🏆 ' : ''}${r.cur}</span>
+          <span class="c100-person-diff">${r.diff >= 0 ? '+' : ''}${r.diff}</span>
+        </div>`).join('')}
+    </div>`;
   const gridHtml = s.ranked.length ? `
     <div class="c100-board">
       <div class="c100-board-head">
