@@ -1970,6 +1970,7 @@ tr:hover .mob-yr-metric-th { background: #0D1628 !important; }
 .reg-lvl-1 { background: #60A5FA; }
 .reg-lvl-2 { background: #F59E0B; }
 .reg-lvl-3 { background: #C8FF00; }
+.reg-lvl-4 { background: #86EFAC; }
 .reg-graph-row {
   display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: flex-end;
   padding: 10px 14px; font-size: 12px; color: var(--muted);

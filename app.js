@@ -7924,11 +7924,13 @@ async function calcRegSuccessDays(upToDate) {
 // ── Diet tab charts (month of the date being viewed) ───────────────────────
 
 // Custom mode's expected level for each date of the month: [last date, level]
-const REG_EXPECTED = [[6, 1], [11, 2], [13, 1], [18, 2], [20, 1], [25, 3], [27, 1], [30, 3], [31, 1]];
+const REG_EXPECTED = [[6, 1], [11, 2], [13, 4], [18, 2], [20, 4], [25, 3], [27, 4], [30, 3], [31, 4]];
 const regExpectedLevel = dayOfMonth => REG_EXPECTED.find(([last]) => dayOfMonth <= last)[1];
 
-const REG_LEVELS = ['None', 'Normal', 'Pro', 'Pro+'];
-const REG_LEVEL_SHORT = ['–', 'N', 'P', 'P+'];
+// Normal++ is Normal with the day's calories under REG_NPP_KCAL
+const REG_LEVELS = ['None', 'Normal', 'Pro', 'Pro+', 'Normal++'];
+const REG_LEVEL_SHORT = ['–', 'N', 'P', 'P+', 'N++'];
+const REG_NPP_KCAL = 2200;
 const regModeLevel = mode => Math.max(0, ['', 'normal', 'pro', 'pro+'].indexOf(mode || ''));
 
 // Chart frame. left/right axes: { ticks, y(v) → 0..1, fmt };
@@ -7997,9 +7999,11 @@ async function renderRegCharts() {
       const level = regModeLevel(regCalcMode(day));
       // No entry: no result. Today isn't a miss until it's over.
       const counts = day.foods?.length || day.workouts?.length;
-      const got    = counts && ds <= today && (level || ds < today) ? level : null;
+      let got      = counts && ds <= today && (level || ds < today) ? level : null;
       // Highlighted when added to the graph and within the calorie limit
       const kcal = graphKcal(ds);
+      // On a Normal++ day, Normal counts as Normal++ once the day's food is under the limit
+      if (want === 4 && got === 1 && kcal > 0 && kcal < REG_NPP_KCAL) got = 4;
       const isLow = kcal > 0 && kcal <= REG_CUSTOM_KCAL;
       if (kcal > 0) added++;
       if (isLow) low++;
