@@ -8005,7 +8005,10 @@ async function renderRegCharts() {
       if (isLow) low++;
       return `<div class="reg-day${isLow ? ' low' : ''}${ds === today ? ' today' : ''}" title="${i + 1} ${mName} – Expected: ${REG_LEVELS[want]}, Reality: ${got === null ? 'no entry' : REG_LEVELS[got]}${kcal > 0 ? `, ${Math.round(kcal)} kcal` : ''}">
         <div class="reg-day-half reg-lvl-${want}"><small>${i + 1}</small>${REG_LEVEL_SHORT[want]}${isLow ? '<b class="reg-day-tick">✓</b>' : ''}</div>
-        <div class="reg-day-half ${got === null ? '' : `reg-lvl-${got}`}">${got === null ? '' : REG_LEVEL_SHORT[got]}</div>
+        ${got !== null ? `<div class="reg-day-half reg-lvl-${got}">${REG_LEVEL_SHORT[got]}</div>`
+          // A past day with nothing logged; today and later stay blank
+          : !counts && ds < today ? '<div class="reg-day-half reg-day-none">No entry</div>'
+          : '<div class="reg-day-half"></div>'}
       </div>`;
     }).join('');
     const countEl = document.getElementById('reg-low-count');
