@@ -2294,6 +2294,9 @@ tr:hover .mob-yr-metric-th { background: #0D1628 !important; }
 .exp-stat span { color: var(--muted); font-size: 12px; }
 .exp-stat b { font-size: 18px; color: var(--text); overflow-wrap: anywhere; }
 .exp-stat.editable { cursor: pointer; }
+.exp-stats.four { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 560px) { .exp-stats.four { grid-template-columns: repeat(2, 1fr); } }
+.exp-stat b small { font-size: 12px; font-weight: 600; color: var(--muted); margin-left: 4px; }
 .exp-stat.pos b { color: var(--green); }
 .exp-stat.neg b, .exp-mode-left.neg { color: var(--red); }
 .exp-fx { font-style: italic; color: var(--amber); font-size: 11px; margin-left: 3px; }

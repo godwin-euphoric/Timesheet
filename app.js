@@ -9007,7 +9007,10 @@ function expViewVariable() {
   const spent  = expCell('sync', 6, 8);
   const rows   = expRows('variable');
   const left   = expNum(budget) - expNum(spent);
-  const bar = (label, a1, row, re) => {
+  // Days left in this month, counting today
+  const [ty, tm, td] = todayStr().split('-').map(Number);
+  const daysLeft = new Date(ty, tm, 0).getDate() - td + 1;
+  const bar =(label, a1, row, re) => {
     const allotted = expNum(expCell('sync', row, 6));
     const used = rows.filter(r => re.test(r.cells[1].shown)).reduce((s, r) => s + expNum(r.cells[3]), 0);
     const pct = allotted ? Math.min(100, used / allotted * 100) : 0;
@@ -9016,10 +9019,11 @@ function expViewVariable() {
       <div class="exp-bar"><i class="${used > allotted ? 'over' : ''}" style="width:${pct}%"></i></div>
       <div class="exp-mode-left ${allotted - used < 0 ? 'neg' : ''}">${inr(allotted - used)} left</div></div>`;
   };
-  return `<div class="exp-stats">
+  return `<div class="exp-stats four">
       ${expStat('Budget', inr(expNum(budget)), { edit: "expEditNumber('G2','Variable budget')" })}
       ${expStat('Spent', inr(expNum(spent)), { fx: !!spent.formula })}
       ${expStat('Left', inr(left), { cls: left < 0 ? 'neg' : 'pos' })}
+      ${expStat('Days left', `${daysLeft} <small>${left > 0 ? inr(Math.floor(left / daysLeft)) + '/day' : ''}</small>`)}
     </div>
     <div class="exp-modes">${bar('HDFC', 'G3', 3, /hdfc/i)}${bar('Cash', 'G4', 4, /cash/i)}</div>
     ${expAddBtn('variable', 'Add variable expense')}
