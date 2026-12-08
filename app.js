@@ -7925,7 +7925,13 @@ async function calcRegSuccessDays(upToDate) {
 
 // Custom mode's expected level for each date of the month: [last date, level]
 const REG_EXPECTED = [[6, 1], [11, 2], [13, 4], [18, 2], [20, 4], [25, 3], [27, 4], [30, 3], [31, 4]];
-const regExpectedLevel = dayOfMonth => REG_EXPECTED.find(([last]) => dayOfMonth <= last)[1];
+// Weekdays expect Pro+; weekends and the 31st keep the plan above
+function regExpectedLevel(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const weekday = new Date(y, m - 1, d).getDay();
+  if (weekday === 0 || weekday === 6 || d === 31) return REG_EXPECTED.find(([last]) => d <= last)[1];
+  return 3;
+}
 
 // Normal++ is Normal with the day's calories under REG_NPP_KCAL
 const REG_LEVELS = ['None', 'Normal', 'Pro', 'Pro+', 'Normal++'];
@@ -7994,7 +8000,7 @@ async function renderRegCharts() {
     let added = 0, low = 0;
     // Both halves are coloured by level, so a day that matches is one colour
     modeBox.innerHTML = dates.map((ds, i) => {
-      const want  = regExpectedLevel(i + 1);
+      const want  = regExpectedLevel(ds);
       const day   = mData.days[ds] || {};
       const level = regModeLevel(regCalcMode(day));
       // No entry: no result. Today isn't a miss until it's over.
