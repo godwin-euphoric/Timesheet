@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Check-in</title>
-  <link rel="stylesheet" href="style.css?v=145">
+  <link rel="stylesheet" href="style.css?v=147">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#1E1B4B">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -68,6 +68,7 @@
     </div>
     <nav class="tabs">
       <button class="tab-btn active" data-tab="main">Main</button>
+      <button class="tab-btn hidden" id="tab-btn-expenses" data-tab="expenses">Expenses</button>
       <button class="tab-btn" data-tab="regimen">Diet</button>
       <button class="tab-btn" data-tab="planner">Planner</button>
       <button class="tab-btn" data-tab="monthly">Monthly</button>
@@ -290,6 +291,54 @@
       <textarea id="main-notes" class="main-notes-input" placeholder="Notes for this month..."></textarea>
     </div>
 
+  </div>
+
+  <!-- ══ EXPENSES ══════════════════════════════════════════════════════════ -->
+  <div id="tab-expenses" class="tab-content">
+    <div class="exp-wrap">
+      <div id="exp-setup" class="exp-setup" hidden>
+        <h3>Connect your Google Sheet</h3>
+        <ol>
+          <li>Open the expenses sheet, then <b>Extensions → Apps Script</b>.</li>
+          <li>Delete what is there and paste the script. <button class="btn-secondary" type="button" onclick="expCopyScript()">Copy script</button></li>
+          <li>On line 6, change <code>KEY</code> to your own secret word, then save.</li>
+          <li><b>Deploy → New deployment</b>, type <b>Web app</b>. Execute as <b>Me</b>, who has access <b>Anyone</b>. Deploy, allow access, and copy the Web app URL.</li>
+          <li>Paste the URL and your secret word below.</li>
+        </ol>
+        <input id="exp-url" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+        <input id="exp-key" type="text" placeholder="Secret word" autocomplete="off">
+        <div class="exp-setup-actions">
+          <button class="btn-primary" type="button" onclick="expConnect()">Connect</button>
+          <button class="btn-secondary" type="button" id="exp-setup-cancel" onclick="renderExpenses()" hidden>Cancel</button>
+        </div>
+      </div>
+      <div id="exp-app" hidden>
+        <div class="exp-top">
+          <div class="exp-subtabs">
+            <button class="exp-subtab" data-exp="icici" onclick="expTab('icici')">ICICI Expenses</button>
+            <button class="exp-subtab" data-exp="variable" onclick="expTab('variable')">Variable Expenses</button>
+            <button class="exp-subtab" data-exp="card" onclick="expTab('card')">Credit Card Related</button>
+            <button class="exp-subtab" data-exp="deal" onclick="expTab('deal')">Deal Later</button>
+          </div>
+          <div class="exp-sync">
+            <span id="exp-status"></span>
+            <button type="button" onclick="expRefresh()" title="Refresh from sheet">⟳</button>
+            <button type="button" onclick="expShowSetup()" title="Sheet connection">⚙</button>
+          </div>
+        </div>
+        <div id="exp-body"></div>
+      </div>
+    </div>
+    <div id="exp-modal" class="exp-modal" hidden onclick="if (event.target === this) expCloseForm()">
+      <form class="exp-sheet" onsubmit="event.preventDefault(); expSaveForm()">
+        <div class="exp-sheet-head"><h3 id="exp-form-title"></h3><button type="button" class="exp-x" onclick="expCloseForm()">✕</button></div>
+        <div id="exp-form-fields"></div>
+        <div class="exp-sheet-actions">
+          <button type="button" class="exp-del" id="exp-form-del" onclick="expDeleteForm()">Delete</button>
+          <button type="submit" class="btn-primary exp-save">Save</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- ══ REGIMEN ════════════════════════════════════════════════════════════ -->
@@ -980,7 +1029,7 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v=185"></script>
+<script src="app.js?v=188"></script>
 <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/Timesheet/sw.js');

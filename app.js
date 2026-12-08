@@ -374,7 +374,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-    ({ main: loadMainTab, monthly: loadMonthlyTab, yearly: loadYearlyTab, habits: loadHabitsTab, challenge100: loadChallenge100Tab, excelimport: loadExcelImportTab, goals: loadGoalsTab, drive: loadDriveTab, planner: loadPlannerTab, settings: loadSettingsTab, regimen: loadRegimenTab, admin: loadAdminTab })[btn.dataset.tab]?.();
+    ({ main: loadMainTab, monthly: loadMonthlyTab, yearly: loadYearlyTab, habits: loadHabitsTab, challenge100: loadChallenge100Tab, excelimport: loadExcelImportTab, goals: loadGoalsTab, drive: loadDriveTab, planner: loadPlannerTab, settings: loadSettingsTab, regimen: loadRegimenTab, expenses: loadExpensesTab, admin: loadAdminTab })[btn.dataset.tab]?.();
   });
 });
 
@@ -8013,11 +8013,15 @@ async function renderRegCharts() {
       const isLow = kcal > 0 && kcal <= REG_CUSTOM_KCAL;
       if (kcal > 0) added++;
       if (isLow) low++;
+      // A finished day with no entry or a different mode is a miss. Pro+ also meets Normal++,
+      // since it already means a workout and under REG_CUSTOM_KCAL.
+      const met  = got === want || (want === 4 && got === 3);
+      const miss = ds < today && !met ? ' reg-day-miss' : '';
       return `<div class="reg-day${isLow ? ' low' : ''}${ds === today ? ' today' : ''}" title="${i + 1} ${mName} – Expected: ${REG_LEVELS[want]}, Reality: ${got === null ? 'no entry' : REG_LEVELS[got]}${kcal > 0 ? `, ${Math.round(kcal)} kcal` : ''}">
         <div class="reg-day-half reg-lvl-${want}"><small>${i + 1}</small>${REG_LEVEL_SHORT[want]}${isLow ? '<b class="reg-day-tick">✓</b>' : ''}</div>
-        ${got !== null ? `<div class="reg-day-half reg-lvl-${got}">${REG_LEVEL_SHORT[got]}</div>`
+        ${got !== null ? `<div class="reg-day-half reg-lvl-${got}${miss}">${REG_LEVEL_SHORT[got]}</div>`
           // A past day with nothing logged; today and later stay blank
-          : !counts && ds < today ? '<div class="reg-day-half reg-day-none">No entry</div>'
+          : !counts && ds < today ? `<div class="reg-day-half reg-day-none${miss}">No entry</div>`
           : '<div class="reg-day-half"></div>'}
       </div>`;
     }).join('');
@@ -8081,6 +8085,7 @@ async function checkUserAccess() {
   if (isAdmin()) {
     document.getElementById('tab-btn-admin')?.classList.remove('hidden');
     document.getElementById('tab-btn-challenge100')?.classList.remove('hidden');
+    document.getElementById('tab-btn-expenses')?.classList.remove('hidden');
     hideAccessGate();
     // Ensure admin appears in the users list and leaderboard
     db.collection('user_roles').doc(state.user.uid).set({
@@ -8295,7 +8300,7 @@ function applyRoleVisibility(role) {
   const visible = showFor[role] || showFor.both;
   document.querySelectorAll('.tab-btn[data-tab]').forEach(btn => {
     const t = btn.dataset.tab;
-    if (t === 'admin' || t === 'challenge100') return;
+    if (t === 'admin' || t === 'challenge100' || t === 'expenses') return;
     btn.style.display = visible.has(t) ? '' : 'none';
   });
   // If currently active tab is hidden, switch to first visible tab
@@ -8721,3 +8726,528 @@ async function seedSivanthiyappanStatus(pi, bi) {
   showToast('Sivanthiyappan Status seeded!');
 }
 
+// ══════════════════════════════════════════════════════════════════════════
+//  EXPENSES — reads and writes the Google Sheet through expenses-apps-script.gs
+// ══════════════════════════════════════════════════════════════════════════
+
+// Row blocks in the sheet: top is the first sheet row, left the first column (0 = A).
+// Adding, editing and deleting move rows only inside the block, so formulas elsewhere stay put.
+const EXP_BLOCKS = {
+  icici:    { sheet: 'sync', top: 4,  left: 0,  width: 2, height: 17 },              // A4:B20  item, amount
+  variable: { sheet: 'sync', top: 8,  left: 5,  width: 4, height: 200, dateCol: 0 }, // F8:I207  date, mode, item, amount
+  shop:     { sheet: 'sync', top: 3,  left: 10, width: 2, height: 298 },             // K3:L300  item, amount, with Day rows
+  card:     { sheet: 'sync', top: 23, left: 0,  width: 3, height: 200, dateCol: 0 }, // A23:C222 date, item, amount
+  deal:     { sheet: 'deal', top: 2,  left: 0,  width: 3, height: 999, dateCol: 0 },// Deal Later tab
+};
+const EXP_FIELDS = {
+  icici:    ['item', 'amount'],
+  variable: ['date', 'mode', 'item', 'amount'],
+  shop:     ['item', 'amount'],
+  card:     ['date', 'item', 'amount'],
+  deal:     ['date', 'item', 'amount'],
+};
+const EXP_NAMES = { icici: 'ICICI expense', variable: 'variable expense', shop: 'shopping item', card: 'card expense', deal: 'Deal Later entry' };
+const EXP_MODES = ['HDFC', 'Cash'];
+
+state.exp = { tab: 'icici', data: null, cfg: null, busy: false, form: null };
+
+const expCol   = c => String.fromCharCode(65 + c);
+const expRange = b => `${expCol(b.left)}${b.top}:${expCol(b.left + b.width - 1)}${b.top + b.height - 1}`;
+const inr      = n => '₹' + (Math.round(n * 100) / 100).toLocaleString('en-IN');
+
+function expCell(sheet, row, col) {
+  const src = sheet === 'deal' ? state.exp.data.deal : state.exp.data.sync;
+  const shown = src.shown[row - 1]?.[col] ?? '';
+  return {
+    shown: String(shown).trim(),
+    value: src.values ? src.values[row - 1]?.[col] : shown,
+    formula: src.formulas?.[row - 1]?.[col] || '',
+  };
+}
+
+function expNum(c) {
+  if (typeof c.value === 'number') return c.value;
+  const n = parseFloat(String(c.shown).replace(/[^\d.-]/g, ''));
+  return isNaN(n) ? 0 : n;
+}
+
+// Rows of a block that have anything in them, with their place inside the block
+function expRows(key) {
+  const b = EXP_BLOCKS[key];
+  const rows = [];
+  for (let i = 0; i < b.height; i++) {
+    const cells = Array.from({ length: b.width }, (_, j) => expCell(b.sheet, b.top + i, b.left + j));
+    if (cells.some(c => c.shown !== '')) rows.push({ index: i, cells, match: cells.map(c => c.shown).join('|') });
+  }
+  return rows;
+}
+
+function expYmd(c) {
+  const v = c.value;
+  const d = typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? new Date(v) : new Date(c.shown);
+  if (!c.shown || isNaN(d)) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function expDateLabel(ymd, fallback) {
+  if (!ymd) return fallback || 'No date';
+  const today = todayStr();
+  const y = new Date(Date.now() - 864e5);
+  const yest = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`;
+  if (ymd === today) return 'Today';
+  if (ymd === yest)  return 'Yesterday';
+  const [yy, mm, dd] = ymd.split('-').map(Number);
+  return new Date(yy, mm - 1, dd).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+// Amount as shown in a list; formula cells get a small ƒ
+function expAmt(c) {
+  if (c.shown === '') return '';
+  if (typeof c.value !== 'number' && !/^[₹\d,.\s-]+$/.test(c.shown)) return escHtml(c.shown);
+  return inr(expNum(c)) + (c.formula ? '<i class="exp-fx" title="Formula in the sheet">ƒ</i>' : '');
+}
+
+// ── Talking to the sheet ─────────────────────────────────────────────────────
+
+async function expCall(ops = []) {
+  const { url, key } = state.exp.cfg;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ key, ops }),
+  });
+  let data;
+  try { data = await res.json(); } catch (e) { throw new Error('The sheet did not answer. Check the web app URL.'); }
+  if (data.error) throw new Error(data.error);
+  state.exp.data = data;
+  try { localStorage.setItem('expCache', JSON.stringify(data)); } catch (e) {}
+  return data;
+}
+
+async function expRun(ops, okMsg) {
+  if (state.exp.busy) { showToast('Still saving, one moment'); return false; }
+  state.exp.busy = true;
+  expSetStatus('Saving…');
+  try {
+    await expCall(ops);
+    showToast(okMsg || 'Saved to sheet');
+    return true;
+  } catch (e) {
+    showToast(e.message, 4500);
+    try { await expCall([]); } catch (_) {}
+    return false;
+  } finally {
+    state.exp.busy = false;
+    renderExpenses();
+  }
+}
+
+async function expRefresh() {
+  if (state.exp.busy) return;
+  state.exp.busy = true;
+  expSetStatus('Syncing…');
+  try { await expCall([]); }
+  catch (e) { showToast(e.message, 4500); }
+  finally { state.exp.busy = false; renderExpenses(); }
+}
+
+function expSetStatus(text) {
+  const el = document.getElementById('exp-status');
+  if (el) el.textContent = text;
+}
+
+// ── Tab, setup and layout ────────────────────────────────────────────────────
+
+async function loadExpensesTab() {
+  if (!state.exp.cfg) {
+    const ud = await getUserData();
+    if (ud.expensesUrl && ud.expensesKey) state.exp.cfg = { url: ud.expensesUrl, key: ud.expensesKey };
+  }
+  if (!state.exp.cfg) { expShowSetup(); return; }
+  if (!state.exp.data) {
+    try { state.exp.data = JSON.parse(localStorage.getItem('expCache')); } catch (e) {}
+  }
+  renderExpenses();
+  expRefresh();
+}
+
+function expShowSetup() {
+  document.getElementById('exp-app').hidden = true;
+  document.getElementById('exp-setup').hidden = false;
+  document.getElementById('exp-url').value = state.exp.cfg?.url || '';
+  document.getElementById('exp-key').value = state.exp.cfg?.key || '';
+  document.getElementById('exp-setup-cancel').hidden = !state.exp.cfg;
+}
+
+async function expCopyScript() {
+  try {
+    const text = await (await fetch('expenses-apps-script.gs', { cache: 'no-store' })).text();
+    await navigator.clipboard.writeText(text);
+    showToast('Script copied');
+  } catch (e) { showToast('Could not copy the script'); }
+}
+
+async function expConnect() {
+  const url = document.getElementById('exp-url').value.trim();
+  const key = document.getElementById('exp-key').value.trim();
+  if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { showToast('Paste the Web app URL from Apps Script'); return; }
+  if (!key) { showToast('Enter the secret key'); return; }
+  const prev = state.exp.cfg;
+  state.exp.cfg = { url, key };
+  showToast('Connecting…');
+  try {
+    await expCall([]);
+  } catch (e) {
+    state.exp.cfg = prev;
+    showToast(e.message, 4500);
+    return;
+  }
+  await saveUserData({ expensesUrl: url, expensesKey: key });
+  showToast('Connected');
+  renderExpenses();
+}
+
+function expTab(tab) {
+  state.exp.tab = tab;
+  renderExpenses();
+}
+
+function renderExpenses() {
+  if (!state.exp.cfg) return;
+  document.getElementById('exp-setup').hidden = true;
+  document.getElementById('exp-app').hidden = false;
+  document.querySelectorAll('.exp-subtab').forEach(b => {
+    b.classList.toggle('active', b.dataset.exp === state.exp.tab);
+    if (b.dataset.exp === state.exp.tab) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+  const d = state.exp.data;
+  expSetStatus(state.exp.busy ? 'Syncing…'
+    : d ? 'Synced ' + new Date(d.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '');
+  const box = document.getElementById('exp-body');
+  if (!d) { box.innerHTML = '<div class="exp-empty">Loading from the sheet…</div>'; return; }
+  box.innerHTML = { icici: expViewIcici, variable: expViewVariable, card: expViewCard, deal: expViewDeal }[state.exp.tab]();
+}
+
+function expStat(label, value, { cls = '', edit = '', fx = false } = {}) {
+  const attrs = edit ? ` role="button" tabindex="0" onclick="${edit}"` : '';
+  return `<div class="exp-stat ${cls}${edit ? ' editable' : ''}"${attrs}>
+    <span>${label}${fx ? ' <i class="exp-fx">ƒ</i>' : ''}${edit ? ' <i class="exp-pen">✎</i>' : ''}</span>
+    <b>${value}</b></div>`;
+}
+
+function expRowHtml(title, amount, onclick, sub = '') {
+  return `<button class="exp-row" onclick="${onclick}">
+    <span class="exp-row-main"><span class="exp-row-title">${escHtml(title) || '<i>No name</i>'}</span>${sub ? `<span class="exp-row-sub">${escHtml(sub)}</span>` : ''}</span>
+    <span class="exp-row-amt">${amount}</span></button>`;
+}
+
+const expEmpty = text => `<div class="exp-empty">${text}</div>`;
+const expAddBtn = (key, label) => `<button class="exp-add" onclick="expForm('${key}')">+ ${label}</button>`;
+
+// List of dated rows, newest day first, with a total per day
+function expDatedList(key, mapRow) {
+  const rows = expRows(key).map(r => ({ ...r, ymd: expYmd(r.cells[0]) }));
+  if (!rows.length) return expEmpty('Nothing added yet');
+  rows.sort((a, b) => (b.ymd || '').localeCompare(a.ymd || '') || b.index - a.index);
+  const amountCol = EXP_FIELDS[key].indexOf('amount');
+  let html = '';
+  let current = null;
+  rows.forEach(r => {
+    if (r.ymd !== current) {
+      if (current !== null) html += '</div>';
+      current = r.ymd;
+      const dayTotal = rows.filter(x => x.ymd === r.ymd).reduce((s, x) => s + expNum(x.cells[amountCol]), 0);
+      html += `<div class="exp-day"><div class="exp-day-head"><span>${expDateLabel(r.ymd, r.cells[0].shown)}</span><span>${inr(dayTotal)}</span></div>`;
+    }
+    html += mapRow(r);
+  });
+  return html + '</div>';
+}
+
+// ── ICICI ────────────────────────────────────────────────────────────────────
+
+function expIciciAvailable() {
+  const head = expCell('sync', 3, 0);
+  const m = head.shown.match(/\d[\d,]*(\.\d+)?/);
+  return { head, value: m ? parseFloat(m[0].replace(/,/g, '')) : 0 };
+}
+
+function expViewIcici() {
+  const avail = expIciciAvailable().value;
+  const rows = expRows('icici');
+  const planned = rows.reduce((s, r) => s + expNum(r.cells[1]), 0);
+  const left = avail - planned;
+  return `<div class="exp-stats">
+      ${expStat('Available in ICICI', inr(avail), { edit: 'expEditIciciAvailable()' })}
+      ${expStat('Planned', inr(planned))}
+      ${expStat('Left', inr(left), { cls: left < 0 ? 'neg' : 'pos' })}
+    </div>
+    ${expAddBtn('icici', 'Add ICICI expense')}
+    <div class="exp-list">${rows.length
+      ? rows.map(r => expRowHtml(r.cells[0].shown, expAmt(r.cells[1]), `expForm('icici',${r.index})`)).join('')
+      : expEmpty('Nothing added yet')}</div>`;
+}
+
+function expEditIciciAvailable() {
+  const { head, value } = expIciciAvailable();
+  expOpenForm({
+    title: 'Available in ICICI',
+    fields: [{ name: 'amount', label: 'Amount', type: 'number', value }],
+    save: v => {
+      const text = /\d/.test(head.shown) ? head.shown.replace(/\d[\d,]*(\.\d+)?/, v.amount) : `Available in ICICI : ${v.amount}`;
+      return [{ sheet: 'sync', type: 'set', a1: 'A3', v: text }];
+    },
+  });
+}
+
+// ── Variable ─────────────────────────────────────────────────────────────────
+
+function expViewVariable() {
+  const budget = expCell('sync', 2, 6);
+  const spent  = expCell('sync', 6, 8);
+  const rows   = expRows('variable');
+  const left   = expNum(budget) - expNum(spent);
+  const bar = (label, a1, row, re) => {
+    const allotted = expNum(expCell('sync', row, 6));
+    const used = rows.filter(r => re.test(r.cells[1].shown)).reduce((s, r) => s + expNum(r.cells[3]), 0);
+    const pct = allotted ? Math.min(100, used / allotted * 100) : 0;
+    return `<div class="exp-mode" role="button" tabindex="0" onclick="expEditNumber('${a1}', '${label} allotted')">
+      <div class="exp-mode-top"><span>${label} <i class="exp-pen">✎</i></span><span>${inr(used)} of ${inr(allotted)}</span></div>
+      <div class="exp-bar"><i class="${used > allotted ? 'over' : ''}" style="width:${pct}%"></i></div>
+      <div class="exp-mode-left ${allotted - used < 0 ? 'neg' : ''}">${inr(allotted - used)} left</div></div>`;
+  };
+  return `<div class="exp-stats">
+      ${expStat('Budget', inr(expNum(budget)), { edit: "expEditNumber('G2','Variable budget')" })}
+      ${expStat('Spent', inr(expNum(spent)), { fx: !!spent.formula })}
+      ${expStat('Left', inr(left), { cls: left < 0 ? 'neg' : 'pos' })}
+    </div>
+    <div class="exp-modes">${bar('HDFC', 'G3', 3, /hdfc/i)}${bar('Cash', 'G4', 4, /cash/i)}</div>
+    ${expAddBtn('variable', 'Add variable expense')}
+    <div class="exp-list">${expDatedList('variable', r =>
+      expRowHtml(r.cells[2].shown, expAmt(r.cells[3]), `expForm('variable',${r.index})`, r.cells[1].shown))}</div>`;
+}
+
+function expEditNumber(a1, title) {
+  const m = a1.match(/^([A-Z])(\d+)$/);
+  const cell = expCell('sync', +m[2], m[1].charCodeAt(0) - 65);
+  expOpenForm({
+    title,
+    fields: [{ name: 'amount', label: 'Amount', type: 'number', value: expNum(cell) }],
+    save: v => [{ sheet: 'sync', type: 'set', a1, v: v.amount }],
+  });
+}
+
+// ── Credit card ──────────────────────────────────────────────────────────────
+
+const expIsDayRow = r => r.cells[1].shown === '';
+
+function expViewCard() {
+  const billsTotal = expCell('sync', 2, 14);
+  const cardTotal  = expCell('sync', 11, 14);
+  const shopRows   = expRows('shop');
+  const shopTotal  = shopRows.filter(r => !expIsDayRow(r)).reduce((s, r) => s + expNum(r.cells[1]), 0);
+  const title = (row, col, fallback) => escHtml(expCell('sync', row, col).shown || fallback);
+
+  // Shopping grouped under its Day rows
+  let shop = '';
+  let open = false;
+  shopRows.forEach((r, i) => {
+    if (expIsDayRow(r)) {
+      if (open) shop += '</div>';
+      const items = [];
+      for (let j = i + 1; j < shopRows.length && !expIsDayRow(shopRows[j]); j++) items.push(shopRows[j]);
+      shop += `<div class="exp-day"><div class="exp-day-head"><span role="button" onclick="expForm('shop',${r.index})">${escHtml(r.cells[0].shown)} <i class="exp-pen">✎</i></span><span>${inr(items.reduce((s, x) => s + expNum(x.cells[1]), 0))}</span></div>`;
+      open = true;
+    } else {
+      shop += expRowHtml(r.cells[0].shown, expAmt(r.cells[1]), `expForm('shop',${r.index})`);
+    }
+  });
+  if (open) shop += '</div>';
+
+  // Bills are fixed rows N4:O20; P4 adds up the first group
+  let bills = '';
+  for (let row = 4; row <= 20; row++) {
+    const name = expCell('sync', row, 13), amt = expCell('sync', row, 14);
+    if (name.shown || amt.shown) bills += expRowHtml(name.shown, expAmt(amt), `expEditBill(${row})`);
+    if (row === 8 && expCell('sync', 4, 15).shown) {
+      bills += `<div class="exp-subtotal"><span>Subtotal of the rows above</span><span>${expAmt(expCell('sync', 4, 15))}</span></div>`;
+    }
+  }
+
+  return `<div class="exp-stats">
+      ${expStat('Card bills', inr(expNum(billsTotal)), { fx: !!billsTotal.formula })}
+      ${expStat('Card spends', inr(expNum(cardTotal)), { fx: !!cardTotal.formula })}
+      ${expStat('Shopping', inr(shopTotal))}
+    </div>
+    <h4 class="exp-sec">${title(21, 0, 'Credit card expenses')}</h4>
+    ${expAddBtn('card', 'Add card expense')}
+    <div class="exp-list">${expDatedList('card', r =>
+      expRowHtml(r.cells[1].shown, expAmt(r.cells[2]), `expForm('card',${r.index})`))}</div>
+    <h4 class="exp-sec">${title(2, 10, 'Shopping paid via credit card')}</h4>
+    ${expAddBtn('shop', 'Add shopping item')}
+    <div class="exp-list">${shop || expEmpty('Nothing added yet')}</div>
+    <h4 class="exp-sec">${title(2, 13, 'Credit card bills')} <span class="exp-sec-total">${expAmt(billsTotal)}</span></h4>
+    <div class="exp-list">${bills || expEmpty('No bills in the sheet')}</div>`;
+}
+
+function expEditBill(row) {
+  const name = expCell('sync', row, 13), amt = expCell('sync', row, 14);
+  expOpenForm({
+    title: 'Edit bill',
+    fields: [
+      { name: 'item', label: 'Bill', type: 'text', value: name.shown },
+      amt.formula
+        ? { name: 'amount', label: 'Amount', type: 'formula', value: amt.shown, formula: amt.formula }
+        : { name: 'amount', label: 'Amount', type: 'number', value: amt.shown === '' ? '' : expNum(amt) },
+    ],
+    save: v => [
+      { sheet: 'sync', type: 'set', a1: 'N' + row, v: v.item },
+      ...(amt.formula ? [] : [{ sheet: 'sync', type: 'set', a1: 'O' + row, v: v.amount }]),
+    ],
+  });
+}
+
+// ── Deal Later ───────────────────────────────────────────────────────────────
+
+function expViewDeal() {
+  const rows = expRows('deal');
+  const total = rows.reduce((s, r) => s + expNum(r.cells[2]), 0);
+  return `<div class="exp-stats">
+      ${expStat('To deal later', inr(total))}
+      ${expStat('Entries', rows.length)}
+    </div>
+    ${expAddBtn('deal', 'Add Deal Later entry')}
+    <div class="exp-list">${expDatedList('deal', r =>
+      expRowHtml(r.cells[1].shown, expAmt(r.cells[2]), `expForm('deal',${r.index})`))}</div>`;
+}
+
+// ── Add / edit form ──────────────────────────────────────────────────────────
+
+const EXP_LABELS = { date: 'Date', mode: 'Paid by', item: 'Item', amount: 'Amount' };
+
+function expForm(key, index) {
+  const b = EXP_BLOCKS[key];
+  const row = index === undefined ? null : expRows(key).find(r => r.index === index);
+  const isDay = key === 'shop' && row && expIsDayRow(row);
+  const names = isDay ? ['item'] : EXP_FIELDS[key];
+  const fields = names.map(name => {
+    const j = EXP_FIELDS[key].indexOf(name);
+    const cell = row?.cells[j];
+    const f = { name, label: isDay ? 'Day name' : EXP_LABELS[name], col: j };
+    if (cell?.formula) return { ...f, type: 'formula', value: cell.shown, formula: cell.formula };
+    if (name === 'date')   return { ...f, type: 'date', value: row ? expYmd(cell) : todayStr() };
+    if (name === 'amount') return { ...f, type: 'number', value: row && cell.shown !== '' ? expNum(cell) : '' };
+    if (name === 'mode') {
+      let last = EXP_MODES[0];
+      try { last = localStorage.getItem('expMode') || last; } catch (e) {}
+      const options = row && cell.shown && !EXP_MODES.includes(cell.shown) ? [...EXP_MODES, cell.shown] : EXP_MODES;
+      return { ...f, type: 'choice', options, value: row ? cell.shown || last : last };
+    }
+    return { ...f, type: 'text', value: row ? cell.shown : '' };
+  });
+
+  // New shopping items go under a day
+  if (key === 'shop' && !row) {
+    const days = expRows('shop').filter(expIsDayRow);
+    const next = `Day ${days.length + 1}`;
+    fields.push({ name: 'day', label: 'Under', type: 'choice',
+      options: [...days.map(d => d.cells[0].shown), next], value: days.length ? days[days.length - 1].cells[0].shown : next, newDay: next });
+  }
+
+  const toRow = v => EXP_FIELDS[key].map((name, j) => {
+    const f = fields.find(x => x.col === j);
+    if (!f || f.type === 'formula') return null;
+    if (f.type === 'date') return v[name] ? { date: v[name] } : '';
+    return v[name];
+  });
+  const base = { sheet: b.sheet, range: expRange(b), dateCol: b.dateCol };
+
+  expOpenForm({
+    title: row ? (isDay ? 'Rename day' : 'Edit ' + EXP_NAMES[key]) : 'Add ' + EXP_NAMES[key],
+    fields,
+    save: v => {
+      if (row) return [{ ...base, type: 'update', index: row.index, match: row.match, row: toRow(v) }];
+      if (key !== 'shop') return [{ ...base, type: 'append', row: toRow(v) }];
+      const days = expRows('shop');
+      const dayAt = days.findIndex(r => expIsDayRow(r) && r.cells[0].shown === v.day);
+      if (dayAt < 0) return [{ ...base, type: 'append', row: [v.day, ''] }, { ...base, type: 'append', row: toRow(v) }];
+      let end = dayAt;
+      while (end + 1 < days.length && !expIsDayRow(days[end + 1])) end++;
+      return [{ ...base, type: 'insert', index: days[end].index + 1, row: toRow(v) }];
+    },
+    del: row ? () => [{ ...base, type: 'delete', index: row.index, match: row.match }] : null,
+    onSaved: v => { if (v.mode) try { localStorage.setItem('expMode', v.mode); } catch (e) {} },
+  });
+}
+
+function expOpenForm(form) {
+  state.exp.form = form;
+  document.getElementById('exp-form-title').textContent = form.title;
+  document.getElementById('exp-form-fields').innerHTML = form.fields.map(f => {
+    const id = `exp-f-${f.name}`;
+    let input;
+    if (f.type === 'choice') {
+      input = `<div class="exp-seg" id="${id}">${f.options.map(o =>
+        `<button type="button" class="${o === f.value ? 'active' : ''}" data-v="${escHtml(o)}"
+          onclick="this.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===this))">${escHtml(o === f.newDay ? '+ ' + o : o)}</button>`).join('')}</div>`;
+    } else if (f.type === 'formula') {
+      input = `<div class="exp-formula">${escHtml(f.value)} <small>Formula ${escHtml(f.formula)}, edit it in the sheet</small></div>`;
+    } else if (f.type === 'number') {
+      input = `<input id="${id}" type="number" inputmode="decimal" step="any" value="${f.value}" placeholder="0">`;
+    } else {
+      input = `<input id="${id}" type="${f.type}" value="${escHtml(f.value)}"${f.name === 'item' ? ' autocomplete="off"' : ''}>`;
+    }
+    return `<label class="exp-field"><span>${f.label}</span>${input}</label>`;
+  }).join('');
+  const del = document.getElementById('exp-form-del');
+  del.hidden = !form.del;
+  del.textContent = 'Delete';
+  del.classList.remove('confirm');
+  document.getElementById('exp-modal').hidden = false;
+  const first = form.fields.find(f => f.name === 'item' || f.name === 'amount');
+  if (first && !form.del) setTimeout(() => document.getElementById(`exp-f-${first.name}`)?.focus(), 50);
+}
+
+function expCloseForm() {
+  document.getElementById('exp-modal').hidden = true;
+  state.exp.form = null;
+}
+
+async function expSaveForm() {
+  const form = state.exp.form;
+  if (!form) return;
+  const v = {};
+  for (const f of form.fields) {
+    if (f.type === 'formula') continue;
+    if (f.type === 'choice') {
+      v[f.name] = document.querySelector(`#exp-f-${f.name} button.active`)?.dataset.v || f.options[0];
+      continue;
+    }
+    const raw = document.getElementById(`exp-f-${f.name}`).value.trim();
+    if (f.type === 'number') {
+      if (raw === '' || isNaN(parseFloat(raw))) { showToast('Enter an amount'); return; }
+      v[f.name] = parseFloat(raw);
+    } else {
+      if (f.name === 'item' && !raw) { showToast('Enter what it was for'); return; }
+      v[f.name] = raw;
+    }
+  }
+  const ops = form.save(v);
+  expCloseForm();
+  if (await expRun(ops)) form.onSaved?.(v);
+}
+
+async function expDeleteForm() {
+  const form = state.exp.form;
+  const btn = document.getElementById('exp-form-del');
+  if (!form?.del) return;
+  // Second tap deletes
+  if (!btn.classList.contains('confirm')) {
+    btn.classList.add('confirm');
+    btn.textContent = 'Tap again to delete';
+    return;
+  }
+  const ops = form.del();
+  expCloseForm();
+  await expRun(ops, 'Deleted from sheet');
+}
