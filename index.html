@@ -772,7 +772,7 @@
   <div id="tab-goals" class="tab-content">
     <div id="gsheet-linked" class="gsheet-toolbar hidden">
       <button class="btn-primary hidden" id="gsheet-connect-btn" onclick="gsheetConnect()">Connect Google</button>
-      <button class="btn-secondary" onclick="gsheetLoad()">⟳ Refresh</button>
+      <button class="btn-secondary" id="gsheet-refresh-btn" onclick="gsheetLoad()" title="Sync with the sheet">⟳ Refresh</button>
       <a class="btn-secondary gsheet-open-link" id="gsheet-open-link" target="_blank" rel="noopener">Open in Google Sheets ↗</a>
       <button class="btn-secondary" onclick="gsheetUnlink()">Unlink</button>
       <span id="gsheet-status" class="hint gsheet-status"></span>
@@ -791,7 +791,7 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" id="gsheet-info-card">
       <div class="card-title">🔗 Goals — Google Sheet</div>
       <p class="hint">Edits here save straight to your Google Sheet, and changes made in the sheet show up here when you open this tab or click Refresh. Formula cells (grey) are read-only here — they recalculate in the sheet.</p>
       <div id="gsheet-unlinked" class="add-row">
@@ -1029,7 +1029,7 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v=189"></script>
+<script src="app.js?v=190"></script>
 <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/Timesheet/sw.js');

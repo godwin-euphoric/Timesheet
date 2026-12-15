@@ -29,6 +29,10 @@ function doPost(e) { return respond(JSON.parse(e.postData.contents || '{}')); }
 function respond(p) {
   let out;
   if (p.key !== KEY) out = { error: 'Wrong key' };
+  else if (p.goals) {
+    try { out = { goals: goalsProxy(p.goals) }; }
+    catch (err) { out = { error: String(err.message || err) }; }
+  }
   else {
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
@@ -45,6 +49,37 @@ function respond(p) {
     }
   }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Goals tab: the website sends Google Sheets API requests for its linked Goals sheet,
+// and they run here as you, so the website never needs its own Google sign-in.
+function goalsProxy(g) {
+  if (!/^[a-zA-Z0-9_-]{25,}$/.test(g.id || '')) throw new Error('Bad Goals sheet id');
+  const token = ScriptApp.getOAuthToken();
+  const reqs = (g.reqs || []).map(r => {
+    const path = r.path || '';
+    if (path && !/^[?/:]/.test(path)) throw new Error('Bad request path');
+    const o = {
+      url: 'https://sheets.googleapis.com/v4/spreadsheets/' + g.id + path,
+      method: (r.method || 'get').toLowerCase(),
+      headers: { Authorization: 'Bearer ' + token },
+      muteHttpExceptions: true,
+    };
+    if (r.body !== undefined && r.body !== null) { o.contentType = 'application/json'; o.payload = JSON.stringify(r.body); }
+    return o;
+  });
+  return UrlFetchApp.fetchAll(reqs).map(res => {
+    let body = {};
+    try { body = JSON.parse(res.getContentText()); } catch (e) {}
+    return { status: res.getResponseCode(), body };
+  });
+}
+
+// If Google asks for access after an update, pick this function at the top of the
+// editor and click Run once, then allow.
+function authorize() {
+  SpreadsheetApp.openById(SpreadsheetApp.getActive().getId());
+  UrlFetchApp.fetch('https://sheets.googleapis.com/$discovery/rest?version=v4');
 }
 
 function syncSheet(ss) {

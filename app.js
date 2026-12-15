@@ -3220,7 +3220,27 @@ function gsParseSheetId(text) {
   return /^[a-zA-Z0-9_-]{25,}$/.test(t) ? t : null;
 }
 
+// With the Expenses Apps Script set up (expensesUrl/expensesKey), every request goes
+// through that script instead. It runs as the sheet owner, so there's no sign-in,
+// no hourly Connect and nothing to queue. Without it, the browser token path below is used.
+async function gsScriptApi(path, opts) {
+  const { url, key } = state.gsScript;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ key, goals: { id: state.goalSheetId, reqs: [{
+      path, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : undefined,
+    }] } }),
+  });
+  let data;
+  try { data = await res.json(); } catch (e) { throw new Error('The Apps Script did not answer'); }
+  if (data.error) throw new Error(data.error);
+  if (!data.goals) throw new Error('The Apps Script in your Expenses sheet needs the latest version (copy it again from Expenses ⚙)');
+  return gsCheck(data.goals[0].status, data.goals[0].body);
+}
+
 async function gsApi(path, opts = {}) {
+  if (state.gsScript) return gsScriptApi(path, opts);
   const token = gsheetToken();
   if (!token) throw Object.assign(new Error('Click "Connect Google" to continue'), { code: 'auth' });
   const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${state.goalSheetId}${path}`, {
@@ -3228,6 +3248,17 @@ async function gsApi(path, opts = {}) {
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
   });
   const body = await res.json().catch(() => ({}));
+  return gsCheck(res.status, body);
+}
+
+function gsCheck(status, body) {
+  const res = { status, ok: status >= 200 && status < 300 };
+  if (state.gsScript && (status === 401 || status === 403)) {
+    const msg = body.error?.message || '';
+    if (/has not been used|is disabled/i.test(msg)) throw new Error('Google Sheets API is off for the Apps Script. ' + msg);
+    if (status === 403 && /permission/i.test(msg)) throw new Error('The Google account that owns the Expenses script cannot open this Goals sheet');
+    throw new Error('The Apps Script needs access: open it, pick "authorize" at the top, click Run and allow');
+  }
   if (res.status === 401) {
     gsheetClearToken();
     throw Object.assign(new Error('Google access expired — click "Connect Google"'), { code: 'auth' });
@@ -3243,9 +3274,18 @@ async function gsApi(path, opts = {}) {
 async function loadGoalsTab() {
   const ud = await getUserData();
   state.goalSheetId = ud.goalSheetId || null;
+  state.gsScript = ud.expensesUrl && ud.expensesKey ? { url: ud.expensesUrl, key: ud.expensesKey } : null;
   state.gsPending = state.gsPending || [];
+  // Show the last copy straight away, then sync, like the Expenses tab
+  if (state.gsScript && state.goalSheetId && !state.gsheet) {
+    try {
+      const c = JSON.parse(localStorage.getItem(gsCacheKey()) || 'null');
+      if (c?.id === state.goalSheetId) { state.gsheet = c.gsheet; state.gsheetActive = c.active; }
+    } catch (e) {}
+  }
+  if (state.gsheet) { renderGsheetSubTabs(); renderGsheetSheet(); }
   renderGsheetPanel();
-  if (state.goalSheetId && gsheetToken()) await gsheetLoad();
+  if (state.goalSheetId && (state.gsScript || gsheetToken())) await gsheetLoad();
   else {
     if (state.gsheet) renderGsheetSheet();
     // Token expired (Google only issues 1-hour tokens to browser apps). If access was
@@ -3255,14 +3295,24 @@ async function loadGoalsTab() {
   }
 }
 
+function gsCacheKey() { return 'goalsCache_' + (state.user?.uid || ''); }
+
+function gsSaveCache() {
+  if (!state.gsScript || !state.gsheet) return;
+  try { localStorage.setItem(gsCacheKey(), JSON.stringify({ id: state.goalSheetId, gsheet: state.gsheet, active: state.gsheetActive })); } catch (e) {}
+}
+
 function gsheetGranted() {
   try { return localStorage.getItem('gsheet_granted_' + (state.user?.uid || '')) === '1'; } catch { return false; }
 }
 
 function renderGsheetPanel() {
   const linked    = !!state.goalSheetId;
-  const connected = !!gsheetToken();
+  const connected = !!state.gsScript || !!gsheetToken();
   document.getElementById('gsheet-unlinked').classList.toggle('hidden', linked);
+  // With the script, the explainer card is only needed until a sheet is linked
+  document.getElementById('gsheet-info-card').classList.toggle('hidden', linked && !!state.gsScript);
+  document.getElementById('gsheet-refresh-btn').textContent = state.gsScript ? '⟳' : '⟳ Refresh';
   document.getElementById('gsheet-linked').classList.toggle('hidden', !linked);
   document.getElementById('gsheet-connect-btn').classList.toggle('hidden', connected);
   document.getElementById('gsheet-sheets-card').classList.toggle('hidden', !linked || !state.gsheet);
@@ -3274,6 +3324,7 @@ function renderGsheetPanel() {
   else if (!connected)  status.textContent = pending
     ? `${pending} edit${pending > 1 ? 's' : ''} not saved yet — click "Connect Google" to save ${pending > 1 ? 'them' : 'it'}.`
     : 'Click "Connect Google" to load your sheet (needed about once an hour).';
+  else if (state.gsLoading) status.textContent = 'Syncing…';
   else if (state.gsheet) status.textContent = `${state.gsheet.title} — synced ${new Date(state.gsheet.syncedAt).toLocaleTimeString()}`;
   else                  status.textContent = 'Loading…';
 }
@@ -3286,7 +3337,7 @@ function gsheetLinkFromInput() {
   saveUserData({ goalSheetId: id });
   renderGsheetPanel();
   // Called inside the click so the browser allows Google's consent popup.
-  if (gsheetToken()) gsheetLoad(); else gsheetConnect();
+  if (state.gsScript || gsheetToken()) gsheetLoad(); else gsheetConnect();
 }
 
 async function gsheetUnlink() {
@@ -3389,7 +3440,9 @@ function gsCellStyle(sheet, ri, ci) {
 }
 
 async function gsheetLoad() {
-  if (!state.goalSheetId) return;
+  if (!state.goalSheetId || state.gsLoading) return;
+  state.gsLoading = true;
+  renderGsheetPanel();
   try {
     const meta   = await gsApi('?fields=properties.title,sheets.properties(sheetId,title)');
     const titles = meta.sheets.map(s => s.properties.title);
@@ -3414,11 +3467,15 @@ async function gsheetLoad() {
       // Open on the sheet with the most rows (the main goal list) the first time.
       state.gsheetActive = [...state.gsheet.sheets].sort((a, b) => b.rows.length - a.rows.length)[0]?.name;
     }
+    state.gsLoading = false;
+    gsSaveCache();
     renderGsheetPanel();
     renderGsheetSubTabs();
-    renderGsheetSheet();
+    // Don't wipe a cell that's being typed into while the sync came back
+    if (!document.activeElement?.closest('#gsheet-table')) renderGsheetSheet();
   } catch (e) {
     console.error(e);
+    state.gsLoading = false;
     renderGsheetPanel();
     showToast('Google Sheet: ' + e.message, 0);
   }
@@ -3447,6 +3504,7 @@ async function gsheetReloadSheet(name) {
   sheet.formulas = grid.formulas;
   if (colors) sheet.colors = colors[name] || [];
   state.gsheet.syncedAt = Date.now();
+  gsSaveCache();
   renderGsheetPanel();
   if (name !== state.gsheetActive) return;
   if (!sameShape && !document.activeElement?.closest('#gsheet-table')) { renderGsheetSheet(); return; }
