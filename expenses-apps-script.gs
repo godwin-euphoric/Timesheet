@@ -78,8 +78,13 @@ function goalsProxy(g) {
 // If Google asks for access after an update, pick this function at the top of the
 // editor and click Run once, then allow.
 function authorize() {
-  SpreadsheetApp.openById(SpreadsheetApp.getActive().getId());
-  UrlFetchApp.fetch('https://sheets.googleapis.com/$discovery/rest?version=v4');
+  const id = SpreadsheetApp.getActive().getId();
+  SpreadsheetApp.openById(id);
+  const res = UrlFetchApp.fetch('https://sheets.googleapis.com/v4/spreadsheets/' + id + '?fields=properties.title', {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    muteHttpExceptions: true,
+  });
+  Logger.log(res.getResponseCode() + ' ' + res.getContentText());
 }
 
 function syncSheet(ss) {
