@@ -1156,7 +1156,7 @@ async function bodySaveCheckin() {
   if (!date || date > todayStr()) { showToast('Pick a date, not in the future'); return; }
   const c = {};
   for (const k of BODY_CI_FIELDS) { const v = parseFloat($b(`bc-${k}`).value); if (v > 0) c[k] = v; }
-  if (!c.weight || !c.waist || !c.neck) { showToast('Enter weight, waist and neck'); return; }
+  if (!c.weight || !c.waist || !c.neck || !c.chest || !c.arm || !c.thigh) { showToast('Enter weight, waist, neck, chest, upper arm and thigh'); return; }
   if (prof.sex === 'female' && !c.hip) { showToast('Enter hips too (used for the female body-fat formula)'); return; }
   const bf = bodyNavyBF(c, prof);
   if (bf == null) { showToast('Check waist and neck: the waist must be bigger than the neck'); return; }
