@@ -68,7 +68,7 @@ async function bodyLoad(force) {
   if (bodyState.data && !force) return bodyState.data;
   const doc = await bodyRef().get();
   const d   = doc.exists ? doc.data() : {};
-  bodyState.data = { profile: d.profile || null, plan: d.plan || null, checkins: d.checkins || {}, future: d.future || {} };
+  bodyState.data = { profile: d.profile || null, plan: d.plan || null, checkins: d.checkins || {}, future: d.future || {}, advice: d.advice || {} };
   return bodyState.data;
 }
 
@@ -604,6 +604,7 @@ async function loadBodyTab() {
   bodyRenderLeft();
   bodyRenderRight();
   bodyRenderVerdict();
+  bodyRenderCoach();
 }
 
 // What was really eaten and burned each week since Week 0 (the current week so far),
@@ -805,6 +806,154 @@ async function bodyRenderVerdict() {
   lines.push(`At your current pace you'd be <b>${pe.w.toFixed(1)} kg</b> and ${pe.bf.toFixed(1)}% body fat at Week 26 (plan: ${me.w.toFixed(1)} kg, ${me.bf.toFixed(1)}%). See <b>My pace</b> on the left.`);
   box.className = `card body-verdict ${cls}`;
   box.innerHTML = `<h3>${head}</h3>${lines.map(l => `<p>${l}</p>`).join('')}`;
+}
+
+// ── Weekly coach: Gemini compares the week with the plan and suggests changes ──
+// Runs only when asked (one call a week), and the answer is saved with the check-in.
+
+function bodyRenderCoach() {
+  const box = $b('body-coach'), last = bodyState.ins[bodyState.ins.length - 1];
+  const adv = bodyState.data.advice[last.date];
+  const btn = $b('body-coach-btn');
+  btn.textContent = adv ? 'Ask again' : `Get advice for ${bodyShortDate(last.date)}`;
+  btn.className = adv ? 'btn-secondary' : 'btn-primary';
+  if (!adv) {
+    const older = Object.keys(bodyState.data.advice).sort().pop();
+    box.innerHTML = `<p class="card-hint">${older ? `Last advice was for ${bodyShortDate(older)}. ` : ''}After each weekly check-in, tap the button: it compares your check-in, photos and the last 7 days of food and workouts with the plan.</p>`;
+    return;
+  }
+  const list = (title, items, cls) => items?.length ? `<h4 class="${cls}">${title}</h4><ul>${items.map(x => `<li>${escHtml(x)}</li>`).join('')}</ul>` : '';
+  box.innerHTML = `<p class="body-coach-sum">${escHtml(adv.summary || '')}</p>
+    ${list('🍽 Diet', adv.diet, 'diet')}${list('🏋 Workout', adv.workout, 'wo')}${list('👍 Keep doing', adv.keep, 'keep')}
+    ${adv.photo ? `<p class="card-hint">📸 ${escHtml(adv.photo)}</p>` : ''}
+    <p class="card-hint">For the check-in of ${bodyShortDate(last.date)} · made ${new Date(adv.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · AI advice, use your judgement</p>`;
+}
+
+// Everything the coach needs, as short text
+async function bodyCoachFacts() {
+  const { start: s, ins, plan, proj } = bodyState, prof = bodyState.data.profile;
+  const last = ins[ins.length - 1], prev = ins.length > 1 ? ins[ins.length - 2] : null;
+  const wk = bodyDaysBetween(s.date, last.date) / 7, pl = bodyPlanAt(Math.min(BODY_WEEKS, wk));
+  const ci = x => `${bodyShortDate(x.date)}: weight ${x.weight.toFixed(1)} kg, body fat ${x.bf.toFixed(1)}%, waist ${x.c.waist} cm, neck ${x.c.neck}`
+    + ['chest', 'arm', 'thigh', 'hip'].filter(k => x.c[k]).map(k => `, ${k} ${x.c[k]}`).join('') + ' cm';
+  const end = todayStr();
+  const from = bodyAddDays(end, -6);
+  const months = [...new Set([from.slice(0, 7), end.slice(0, 7)])];
+  const md = {};
+  await Promise.all(months.map(async m => { md[m] = await getRegMonthData(m); }));
+  const days = [], foods = {};
+  for (let ds = from; ds <= end; ds = bodyAddDays(ds, 1)) {
+    const d = md[ds.slice(0, 7)]?.days?.[ds] || {};
+    const f = d.foods || [], t = dietCalcTotals(f);
+    for (const x of f) {
+      const k = (x.name || '?').trim().toLowerCase(), kc = (x.calories_per_unit || 0) * (x.quantity || 1);
+      foods[k] = foods[k] || { n: 0, kcal: 0 };
+      foods[k].n++; foods[k].kcal += kc;
+    }
+    const wos = (d.workouts || []).map(w => `${FITNESS_LABELS[w.sub] || w.name || w.sub} ${w.mins || 0} min`).join(', ') || 'no workout';
+    days.push(`${ds}: ${f.length ? `${t.kcal} kcal, protein ${Math.round(t.protein)} g, carbs ${Math.round(t.carbs)} g, fat ${Math.round(t.fat)} g${regFoodInGraph(d, ds) ? '' : ' (day not marked complete, may be missing food)'}` : 'no food logged'}; junk food: ${d.junk || 'not answered'}; ${wos}`);
+  }
+  const topFoods = Object.entries(foods).sort((a, b) => b[1].kcal - a[1].kcal).slice(0, 15)
+    .map(([k, v]) => `${k} (${v.n}×, ${Math.round(v.kcal)} kcal total)`).join('; ');
+  let real = '';
+  if (bodyDaysBetween(s.date, last.date) >= 14) {
+    const st = await bodyDietStats(s.date, bodyAddDays(last.date, -1), last.weight);
+    if (st.foodDays >= 7) {
+      const dE = (last.fm - s.fm) * BODY_FAT_KCAL + (last.lm - s.lm) * BODY_LEAN_KCAL;
+      real = `Measured real daily burn since Week 0: about ${Math.round(st.intake - dE / bodyDaysBetween(s.date, last.date))} kcal (model assumed ${Math.round(pl.tdee)}).`;
+    }
+  }
+  const pe = proj.pace[BODY_WEEKS], me = proj.mid[BODY_WEEKS];
+  return [
+    `Person: ${prof.sex}, ${prof.age} years, ${prof.height} cm, daily activity outside workouts: ${prof.activity}${prof.goal ? `, goal weight ${prof.goal} kg` : ''}.`,
+    `Plan (6 months from ${bodyShortDate(s.date)}): daily deficit ${plan.deficit} kcal, exercise burn ${plan.burn} kcal/day, macros protein ${plan.protein}% carbs ${plan.carbs}% fat ${plan.fat}%, strength training ${plan.strength}×/week. Planned intake now about ${Math.round(bodyPlanAt(Math.min(BODY_WEEKS, wk)).intake)} kcal/day, protein aim ${Math.round(1.6 * last.weight)} g+/day.`,
+    `Week 0 check-in: ${ci(s)}.`,
+    prev ? `Previous check-in: ${ci(prev)}.` : '',
+    `Latest check-in (week ${wk.toFixed(1)}): ${ci(last)}.`,
+    `Plan expected at this week: weight ${pl.w.toFixed(1)} kg, body fat ${pl.bf.toFixed(1)}%.`,
+    `At the current pace (last 14 days repeated): ${pe.w.toFixed(1)} kg and ${pe.bf.toFixed(1)}% at week 26; plan says ${me.w.toFixed(1)} kg and ${me.bf.toFixed(1)}%.`,
+    real,
+    `Last 7 days, day by day:\n${days.join('\n')}`,
+    `Foods eaten in the last 7 days, most calories first: ${topFoods || 'none logged'}.`,
+    `Weight is a 7-day average of the weight log where available. Body fat is from the US Navy tape formula (about ±3%).`,
+  ].filter(Boolean).join('\n');
+}
+
+// Text and images to Gemini, JSON back (the Diet tab's text models also read images)
+async function bodyGeminiJson(parts) {
+  const key = state.dietSettings?.geminiApiKey;
+  if (!key) throw new Error('Add your Gemini API key in Settings → Diet Settings first.');
+  const errors = [];
+  for (const model of DIET_MODELS) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 90000);
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.4, maxOutputTokens: 4096, responseMimeType: 'application/json' } }),
+        signal: ctl.signal,
+      });
+      if (!res.ok) {
+        let msg = await res.text();
+        try { msg = JSON.parse(msg).error.message; } catch {}
+        errors.push(`${model}: ${res.status} ${msg}`);
+        continue;
+      }
+      const json = await res.json();
+      const text = (json.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('');
+      const m = text.match(/\{[\s\S]*\}/);
+      if (m) return JSON.parse(m[0]);
+      errors.push(`${model}: no answer`);
+    } catch (e) {
+      errors.push(`${model}: ${e.name === 'AbortError' ? 'timed out' : e.message}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new Error(errors.join('\n'));
+}
+
+async function bodyCoach() {
+  const btn = $b('body-coach-btn'), box = $b('body-coach');
+  const { start: s, ins } = bodyState, last = ins[ins.length - 1];
+  btn.disabled = true;
+  box.innerHTML = '<p class="card-hint">Looking at your week… (about 20 seconds)</p>';
+  try {
+    const facts = await bodyCoachFacts();
+    // Photos: Week 0 and latest front, and this month's target picture when there is one
+    const imgs = [];
+    const addImg = async (id, label) => {
+      const doc = await bodyGetDoc(id).catch(() => null);
+      if (!doc?.img) return;
+      const [head, data] = doc.img.split(',');
+      imgs.push({ text: label }, { inline_data: { mime_type: head.match(/data:([^;]+)/)?.[1] || 'image/jpeg', data } });
+    };
+    if (s.c.photos?.front) await addImg(`bodyphoto_${s.date}_front`, 'Photo: Week 0, front.');
+    if (last !== s && last.c.photos?.front) await addImg(`bodyphoto_${last.date}_front`, 'Photo: latest check-in, front.');
+    const m = Math.max(1, Math.round(bodyDaysBetween(s.date, last.date) / 7 / (BODY_WEEKS / 6)));
+    if (bodyState.data.future[`${m}_front`]) await addImg(`bodyfuture_${m}_front`, `Picture: AI target for month ${m} (an illustration, not real).`);
+    const prompt = `You are a practical fitness and nutrition coach. Here is one week of a person's body transformation plan.
+${facts}
+
+Compare the latest check-in with the plan and the previous check-in, and look at what they ate and how they trained in the last 7 days.
+Give specific, doable changes for next week. Name actual foods from their log to cut down, swap or keep (for example "biryani 3 times: keep it to once, half plate, add raita and salad"), with rough calories saved.
+For workouts, say what to add or change (cardio minutes, strength sessions, steps) based on what they logged.
+If they are on track, say so and keep changes small. If losing faster than about 1% of body weight a week, or chest/arm dropping, suggest eating a bit more protein or calories to protect muscle.
+If food days are not marked complete or logs look incomplete, say that the numbers may be off.
+Never suggest under 1500 kcal/day for men or 1200 for women, crash diets, or supplements beyond protein powder. Keep every point to one or two sentences.
+${imgs.length ? 'Photos are attached. Only mention changes you can clearly see, and be kind; skip it if unclear.' : ''}
+Reply with JSON only: {"summary": "2-3 sentences: how the week went against the plan", "diet": ["3-5 points"], "workout": ["2-4 points"], "keep": ["1-3 things going well"], "photo": "one sentence on the photos, or empty"}`;
+    const adv = await bodyGeminiJson([{ text: prompt }, ...imgs]);
+    const clean = a => Array.isArray(a) ? a.map(String).slice(0, 6) : [];
+    const saved = { at: Date.now(), summary: String(adv.summary || ''), diet: clean(adv.diet), workout: clean(adv.workout), keep: clean(adv.keep), photo: String(adv.photo || '') };
+    await bodySetField('advice', last.date, saved);
+    bodyRenderCoach();
+  } catch (e) {
+    console.error('Coach failed', e);
+    box.innerHTML = `<p class="card-hint">Couldn't get advice: ${escHtml(e.message).slice(0, 300)}</p>`;
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 // ── Plan form ──────────────────────────────────────────────────────────────
