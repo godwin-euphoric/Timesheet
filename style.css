@@ -2314,3 +2314,58 @@ tr:hover .mob-yr-metric-th { background: #0D1628 !important; }
 .exp-setup ol b, .exp-setup code { color: var(--text); }
 .exp-setup input { padding: 12px; font-size: 15px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
 .exp-setup-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ── Body Transformation tab ─────────────────────────────────────────────── */
+.body-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.body-side { margin-bottom: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.body-side-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.body-side-head h3 { margin: 0 auto 0 0; font-size: 16px; }
+.body-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.body-toggle button { background: transparent; border: 0; color: var(--muted); padding: 5px 10px; font-size: 13px; cursor: pointer; }
+.body-toggle button.active { background: var(--primary); color: #fff; }
+.body-slider-row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.body-slider-row input[type=range] { flex: 1; accent-color: var(--primary); }
+.body-slider-row select { flex: 1; }
+#body-week-label { min-width: 140px; text-align: right; color: var(--text); font-weight: 600; }
+.body-stage { background: var(--card2); border-radius: 10px; overflow: hidden; }
+.body-stage canvas { display: block; width: 100%; height: clamp(360px, 62vh, 560px); }
+.body-stage-note { font-size: 12px; color: var(--muted); min-height: 16px; }
+.body-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.body-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.body-xs:empty { display: none; }
+.body-xs { display: flex; align-items: center; gap: 12px; background: var(--card2); border-radius: 10px; padding: 8px; }
+.body-xs svg { width: 160px; flex-shrink: 0; }
+.body-xs .body-legend { flex-direction: column; margin: 0; }
+.body-xs-title { color: var(--text); font-weight: 600; }
+.body-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.body-stat { background: var(--card2); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.body-stat small { color: var(--muted); font-size: 11px; }
+.body-stat strong { font-size: 16px; }
+.body-stat span { color: var(--muted); font-size: 11px; }
+.body-verdict { border-left: 4px solid var(--border); }
+.body-verdict.ok { border-left-color: var(--green); }
+.body-verdict.warn { border-left-color: var(--amber); }
+.body-verdict h3 { margin: 0 0 6px; font-size: 16px; }
+.body-verdict p { margin: 4px 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.body-verdict b, .body-plan-info b { color: var(--text); }
+.body-plan-form .field-group { min-width: 150px; }
+.body-save-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+.body-plan-info p { margin: 6px 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.body-plan-info .body-warn { color: var(--amber); }
+.body-future-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); }
+.body-future-row small { color: var(--muted); }
+.body-future-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.body-future-actions .body-has { border-color: var(--green); color: var(--green); }
+.body-photo-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+.body-photo-pick { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); flex: 1; min-width: 200px; }
+.body-photo-ref { width: 90px; height: 120px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
+.body-form .field-group { min-width: 140px; }
+
+@media (max-width: 900px) {
+  .body-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .body-stats { grid-template-columns: repeat(2, 1fr); }
+  .body-xs svg { width: 120px; }
+  #body-week-label { min-width: 0; }
+}

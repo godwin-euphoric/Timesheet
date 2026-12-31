@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Check-in</title>
-  <link rel="stylesheet" href="style.css?v=148">
+  <link rel="stylesheet" href="style.css?v=149">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#1E1B4B">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -70,6 +70,7 @@
       <button class="tab-btn active" data-tab="main">Main</button>
       <button class="tab-btn hidden" id="tab-btn-expenses" data-tab="expenses">Expenses</button>
       <button class="tab-btn" data-tab="regimen">Diet</button>
+      <button class="tab-btn" data-tab="body">Body</button>
       <button class="tab-btn" data-tab="planner">Planner</button>
       <button class="tab-btn" data-tab="monthly">Monthly</button>
       <button class="tab-btn" data-tab="yearly">Yearly</button>
@@ -513,6 +514,57 @@
       </div>
 
       <div class="card">
+        <div class="card-title">🧍 Body profile</div>
+        <div class="card-hint">Used by the Body tab. Set once; update when your activity changes.</div>
+        <div class="health-bp-form body-form">
+          <div class="field-group"><label>Sex</label>
+            <select id="bp-sex"><option value="male">Male</option><option value="female">Female</option></select></div>
+          <div class="field-group"><label>Age</label><input type="number" id="bp-age" min="14" max="90" placeholder="30"></div>
+          <div class="field-group"><label>Height (cm)</label><input type="number" step="0.5" id="bp-height" placeholder="175"></div>
+          <div class="field-group"><label>Goal weight (kg, optional)</label><input type="number" step="0.1" id="bp-goal" placeholder="70"></div>
+          <div class="field-group"><label>Daily activity outside workouts</label>
+            <select id="bp-activity">
+              <option value="desk">Desk job, mostly sitting</option>
+              <option value="feet">On your feet a lot</option>
+              <option value="physical">Physical job</option>
+            </select></div>
+          <div class="field-group" style="align-self:flex-end"><button class="btn-primary" onclick="bodySaveProfile()">Save profile</button></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">📸 Weekly check-in</div>
+        <div class="card-hint">Once a week, same day and time: morning, after the toilet, before eating.
+          Tape measure snug, not tight: waist level with the belly button, neck just below the Adam's apple, relaxed.
+          Photos: shirtless in shorts, standing straight, arms a little away from the body, whole body in frame, camera at chest height about 2.5 m away, same spot and light every week.
+          The first check-in is Week 0 of your plan.</div>
+        <div class="health-bp-form body-form">
+          <div class="field-group"><label>Date</label><input type="date" id="bc-date" onchange="bodyCheckinDateChanged()"></div>
+          <div class="field-group"><label>Weight (kg) *</label><input type="number" step="0.1" id="bc-weight"></div>
+          <div class="field-group"><label>Waist (cm) *</label><input type="number" step="0.1" id="bc-waist"></div>
+          <div class="field-group"><label>Neck (cm) *</label><input type="number" step="0.1" id="bc-neck"></div>
+          <div class="field-group"><label>Hips (cm, required for female)</label><input type="number" step="0.1" id="bc-hip"></div>
+          <div class="field-group"><label>Chest (cm)</label><input type="number" step="0.1" id="bc-chest"></div>
+          <div class="field-group"><label>Upper arm (cm)</label><input type="number" step="0.1" id="bc-arm"></div>
+          <div class="field-group"><label>Thigh (cm)</label><input type="number" step="0.1" id="bc-thigh"></div>
+        </div>
+        <div class="body-photo-row">
+          <label class="body-photo-pick">Front photo<input type="file" accept="image/*" id="bc-front"><img id="bc-front-ref" class="body-photo-ref hidden" alt="Last front photo"></label>
+          <label class="body-photo-pick">Side photo<input type="file" accept="image/*" id="bc-side"><img id="bc-side-ref" class="body-photo-ref hidden" alt="Last side photo"></label>
+        </div>
+        <div class="body-save-row">
+          <button class="btn-primary" id="bc-save" onclick="bodySaveCheckin()">Save check-in</button>
+          <span id="bc-status" class="card-hint"></span>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead><tr><th>Date</th><th>Weight</th><th>Waist</th><th>Body fat</th><th>Photos</th><th></th></tr></thead>
+            <tbody id="bc-tbody"><tr><td colspan="6" class="empty">No check-ins yet</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
         <div class="card-title">⚖️ Weight</div>
         <div class="health-bp-form">
           <div class="field-group">
@@ -546,6 +598,93 @@
 
     </div><!-- end regimen-content -->
   </div><!-- end tab-regimen -->
+
+  <!-- ══ BODY TRANSFORMATION ═══════════════════════════════════════════════ -->
+  <div id="tab-body" class="tab-content">
+
+    <div id="body-gate" class="diet-gate hidden">
+      <div class="diet-gate-msg">
+        <svg viewBox="0 0 24 24" fill="currentColor" width="48" height="48"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+        <p id="body-gate-msg"></p>
+        <button class="btn-primary" onclick="document.querySelector('[data-tab=regimen]').click()">Go to Diet tab</button>
+      </div>
+    </div>
+
+    <div id="body-content" class="hidden">
+      <div class="card body-verdict" id="body-verdict"></div>
+
+      <div class="body-grid">
+      <div class="card body-side">
+        <div class="body-side-head">
+          <h3>The plan</h3>
+          <div class="body-toggle">
+            <button data-kind="view" data-side="left" data-v="normal" onclick="bodySetToggle('left','view','normal')">Normal</button>
+            <button data-kind="view" data-side="left" data-v="see" onclick="bodySetToggle('left','view','see')">See-through</button>
+          </div>
+          <div class="body-toggle">
+            <button data-kind="pose" data-side="left" data-v="front" onclick="bodySetToggle('left','pose','front')">Front</button>
+            <button data-kind="pose" data-side="left" data-v="side" onclick="bodySetToggle('left','pose','side')">Side</button>
+          </div>
+        </div>
+        <div class="body-slider-row">
+          <input type="range" id="body-week" min="0" max="26" step="1" value="0" oninput="bodyWeekInput()">
+          <span id="body-week-label"></span>
+        </div>
+        <div class="body-stage"><canvas id="body-left-canvas"></canvas></div>
+        <div class="body-stage-note" id="body-left-note"></div>
+        <div class="body-xs" id="body-left-xs"></div>
+        <div class="body-stats" id="body-left-stats"></div>
+      </div>
+      <div class="card body-side">
+        <div class="body-side-head">
+          <h3>Your progress</h3>
+          <div class="body-toggle">
+            <button data-kind="view" data-side="right" data-v="normal" onclick="bodySetToggle('right','view','normal')">Normal</button>
+            <button data-kind="view" data-side="right" data-v="see" onclick="bodySetToggle('right','view','see')">See-through</button>
+          </div>
+          <div class="body-toggle">
+            <button data-kind="pose" data-side="right" data-v="front" onclick="bodySetToggle('right','pose','front')">Front</button>
+            <button data-kind="pose" data-side="right" data-v="side" onclick="bodySetToggle('right','pose','side')">Side</button>
+          </div>
+        </div>
+        <div class="body-slider-row">
+          <label for="body-right-date">Check-in</label>
+          <select id="body-right-date" onchange="bodyRenderRight()"></select>
+        </div>
+        <div class="body-stage"><canvas id="body-right-canvas"></canvas></div>
+        <div class="body-stage-note" id="body-right-note"></div>
+        <div class="body-xs" id="body-right-xs"></div>
+        <div class="body-stats" id="body-right-stats"></div>
+      </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">🎯 6-month plan</div>
+        <div class="card-hint">Change a number to see the plan move. Starts from your Week 0 check-in.</div>
+        <div class="health-bp-form body-plan-form">
+          <div class="field-group"><label>Daily calorie deficit (kcal)</label><input type="number" step="50" id="body-p-deficit" oninput="bodyPlanInput()"></div>
+          <div class="field-group"><label>Exercise burn per day (kcal)</label><input type="number" step="10" id="body-p-burn" oninput="bodyPlanInput()"></div>
+          <div class="field-group"><label>Protein %</label><input type="number" id="body-p-protein" oninput="bodyPlanInput()"></div>
+          <div class="field-group"><label>Carbs %</label><input type="number" id="body-p-carbs" oninput="bodyPlanInput()"></div>
+          <div class="field-group"><label>Fat %</label><input type="number" id="body-p-fat" oninput="bodyPlanInput()"></div>
+          <div class="field-group"><label>Strength sessions / week</label><input type="number" step="1" id="body-p-strength" oninput="bodyPlanInput()"></div>
+        </div>
+        <div class="body-save-row">
+          <button class="btn-primary" onclick="bodySavePlan()">Save plan</button>
+          <button class="btn-secondary" onclick="bodyUseAverages()">Use my last 4 weeks</button>
+        </div>
+        <div class="body-plan-info" id="body-plan-info"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">✨ Future-you images</div>
+        <div class="card-hint">Free, made by you in the Gemini app: tap <b>Copy prompt</b>, open Gemini, attach your Week 0 photo (front or side), paste, and send.
+          Save the image it makes and upload it here. The left side's Normal view shows these. They're illustrations, not predictions.</div>
+        <div id="body-future-list"></div>
+        <input type="file" accept="image/*" id="body-future-file" class="hidden" onchange="bodyFutureFile(this)">
+      </div>
+    </div>
+  </div><!-- end tab-body -->
 
   <!-- ══ MONTHLY ════════════════════════════════════════════════════════════ -->
   <div id="tab-monthly" class="tab-content">
@@ -1004,7 +1143,8 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v=190"></script>
+<script src="app.js?v=191"></script>
+<script src="body.js?v=1"></script>
 <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/Timesheet/sw.js');

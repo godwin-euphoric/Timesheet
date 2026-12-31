@@ -1,5 +1,5 @@
-const CACHE = 'timesheet-v13';
-const ASSETS = ['/Timesheet/', '/Timesheet/index.html', '/Timesheet/style.css', '/Timesheet/app.js', '/Timesheet/manifest.json', '/Timesheet/icon.svg', '/Timesheet/icon-192.png', '/Timesheet/icon-512.png', '/Timesheet/icon-maskable-512.png', '/Timesheet/apple-touch-icon.png'];
+const CACHE = 'timesheet-v14';
+const ASSETS = ['/Timesheet/', '/Timesheet/index.html', '/Timesheet/style.css', '/Timesheet/app.js', '/Timesheet/body.js', '/Timesheet/manifest.json', '/Timesheet/icon.svg', '/Timesheet/icon-192.png', '/Timesheet/icon-512.png', '/Timesheet/icon-maskable-512.png', '/Timesheet/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   // allSettled: one missing file must not fail the install (cache.addAll is all-or-nothing)

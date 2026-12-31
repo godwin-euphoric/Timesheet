@@ -374,7 +374,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
     btn.classList.add('active');
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-    ({ main: loadMainTab, monthly: loadMonthlyTab, yearly: loadYearlyTab, habits: loadHabitsTab, challenge100: loadChallenge100Tab, excelimport: loadExcelImportTab, goals: loadGoalsTab, drive: loadDriveTab, planner: loadPlannerTab, settings: loadSettingsTab, regimen: loadRegimenTab, expenses: loadExpensesTab, admin: loadAdminTab })[btn.dataset.tab]?.();
+    ({ main: loadMainTab, monthly: loadMonthlyTab, yearly: loadYearlyTab, habits: loadHabitsTab, challenge100: loadChallenge100Tab, excelimport: loadExcelImportTab, goals: loadGoalsTab, drive: loadDriveTab, planner: loadPlannerTab, settings: loadSettingsTab, regimen: loadRegimenTab, body: loadBodyTab, expenses: loadExpensesTab, admin: loadAdminTab })[btn.dataset.tab]?.();
   });
 });
 
@@ -7326,6 +7326,7 @@ async function loadRegimenTab() {
   state.regMonthCache = {}; // food may have been logged on another device
   await renderRegDay(state.regDate);
   await loadHealthLogs();
+  bodyRenderDietCards();
 }
 
 // ── Day rendering ──────────────────────────────────────────────────────────
@@ -7440,8 +7441,8 @@ function renderRegGraphButton(day, dateStr) {
   const note = document.getElementById('reg-graph-note');
   if (!btn || !note) return;
   btn.className    = day.inGraph ? 'btn-secondary' : 'btn-primary';
-  btn.textContent  = day.inGraph ? 'Remove from graph' : 'Add to graph';
-  note.textContent = day.inGraph ? '✓ Added to graph' : 'Not in graph yet. Add once all food is entered.';
+  btn.textContent  = day.inGraph ? 'Mark day not complete' : 'Mark day complete';
+  note.textContent = day.inGraph ? '✓ Day complete: counts in averages' : 'Not counted in averages yet. Mark complete once all food is entered.';
 }
 
 async function toggleRegGraph() {
@@ -7454,7 +7455,7 @@ async function toggleRegGraph() {
   day.inGraph   = !prev;
   try {
     await saveRegMonthData(dateStr.slice(0, 7), mData);
-    showToast(prev ? 'Removed from graph' : 'Added to graph');
+    showToast(prev ? 'Day marked not complete' : 'Day marked complete');
   } catch (e) {
     day.inGraph = prev;
     console.error('Graph save failed', e);
@@ -8223,8 +8224,8 @@ async function shareFMTracker() {
 function applyRoleVisibility(role) {
   const showFor = {
     timesheet: new Set(['main', 'monthly', 'yearly', 'habits', 'planner', 'settings']),
-    diet:      new Set(['regimen', 'settings']),
-    both:      new Set(['main', 'regimen', 'monthly', 'yearly', 'habits', 'planner', 'settings']),
+    diet:      new Set(['regimen', 'body', 'settings']),
+    both:      new Set(['main', 'regimen', 'body', 'monthly', 'yearly', 'habits', 'planner', 'settings']),
   };
   const visible = showFor[role] || showFor.both;
   document.querySelectorAll('.tab-btn[data-tab]').forEach(btn => {
