@@ -746,6 +746,11 @@ async function bodyRenderRight() {
     ['Fat', `${ci.fm.toFixed(1)} kg`, wk > 0 ? `${bodySigned(ci.fm - s.fm)} kg since Week 0` : ''],
     ['Lean (muscle etc.)', `${ci.lm.toFixed(1)} kg`, wk > 0 ? `${bodySigned(ci.lm - s.lm)} kg since Week 0` : ''],
     ['Entered weight', `${(+ci.c.weight).toFixed(1)} kg`, ci.weight !== ci.c.weight ? 'stats use the 7-day average' : ''],
+    // Tape measurements: chest and arm should hold or grow while waist drops (muscle kept)
+    ...[['Chest', 'chest'], ['Upper arm', 'arm'], ['Thigh', 'thigh']].filter(([, k]) => ci.c[k]).map(([label, k]) => {
+      const first = bodyState.ins.find(x => x.c[k]);
+      return [label, `${(+ci.c[k]).toFixed(1)} cm`, first && first.date < ci.date ? `${bodySigned(ci.c[k] - first.c[k])} cm since ${bodyShortDate(first.date)}` : ''];
+    }),
   ]);
 
   const pose = bodyState.pose.right, see = bodyState.view.right === 'see';
