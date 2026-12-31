@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Check-in</title>
-  <link rel="stylesheet" href="style.css?v=149">
+  <link rel="stylesheet" href="style.css?v=150">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#1E1B4B">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -630,6 +630,15 @@
           <input type="range" id="body-week" min="0" max="26" step="1" value="0" oninput="bodyWeekInput()">
           <span id="body-week-label"></span>
         </div>
+        <div class="body-slider-row">
+          <div class="body-toggle">
+            <button data-kind="track" data-side="left" data-v="plan" onclick="bodySetToggle('left','track','plan')">Plan</button>
+            <button data-kind="track" data-side="left" data-v="pace" onclick="bodySetToggle('left','track','pace')">My pace</button>
+          </div>
+          <span>Plan: the numbers below. My pace: what you really eat and burn (Diet tab logs).</span>
+        </div>
+        <div class="body-track-note" id="body-left-track"></div>
+        <div id="body-left-chart"></div>
         <div class="body-stage"><canvas id="body-left-canvas"></canvas></div>
         <div class="body-stage-note" id="body-left-note"></div>
         <div class="body-xs" id="body-left-xs"></div>
@@ -678,8 +687,10 @@
 
       <div class="card">
         <div class="card-title">✨ Future-you images</div>
-        <div class="card-hint">Free, made by you in the Gemini app: tap <b>Copy prompt</b>, open Gemini, attach your Week 0 photo (front or side), paste, and send.
-          Save the image it makes and upload it here. The left side's Normal view shows these. They're illustrations, not predictions.</div>
+        <div class="card-hint">Pictures of you at each month's planned weight, shown in the left side's Normal view. Illustrations, not predictions.<br>
+          <b>Generate</b> makes them from your Week 0 photos with the Gemini key in Settings (needs Google to allow image making on the key).<br>
+          Free way: <b>Copy prompt</b>, open the Gemini app, attach your Week 0 photo, paste and send, save the picture, then <b>Upload</b> it here.</div>
+        <div class="card-hint" id="body-future-status"></div>
         <div id="body-future-list"></div>
         <input type="file" accept="image/*" id="body-future-file" class="hidden" onchange="bodyFutureFile(this)">
       </div>
@@ -1144,7 +1155,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="app.js?v=191"></script>
-<script src="body.js?v=1"></script>
+<script src="body.js?v=2"></script>
 <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/Timesheet/sw.js');

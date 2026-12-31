@@ -32,6 +32,8 @@ const bodyState = {
   data: null, docs: {}, imgs: {}, generic: {},
   view: { left: 'normal', right: 'normal' },
   pose: { left: 'front', right: 'front' },
+  track: { left: 'plan' },
+  weekly: [], pace: null, nowWk: 0, genBusy: false,
   plan: null, proj: null, ins: [], start: null, avg: null,
   raf: 0, token: { left: 0, right: 0 },
 };
@@ -159,19 +161,24 @@ function bodyTdee(lm, w, w0, prof, plan) {
 
 // Week-by-week projection from the start check-in, keeping the planned daily deficit.
 // speed scales the deficit, for the expected range (real life rarely hits the plan exactly).
-function bodyProject(start, prof, plan, speed = 1) {
+// weekIn(i), when given, returns what was really eaten and burned in week i
+// ({intake, burn, strength, proteinG}, any of them null): those replace the plan's numbers.
+function bodyProject(start, prof, plan, speed = 1, weekIn = null) {
   let W = start.weight, FM = start.fm, LM = start.lm;
   const weeks = [];
   for (let i = 0; i <= BODY_WEEKS; i++) {
-    const tdee   = bodyTdee(LM, W, start.weight, prof, plan);
-    const intake = Math.max(0, tdee - plan.deficit);
+    const wi     = weekIn?.(i) || {};
+    const burn   = wi.burn ?? plan.burn;
+    const tdee   = bodyTdee(LM, W, start.weight, prof, { burn });
+    const intake = wi.intake ?? Math.max(0, tdee - plan.deficit);
     weeks.push({ w: W, fm: FM, lm: LM, bf: FM / W * 100, tdee, intake });
     if (i === BODY_WEEKS) break;
     let bal = (intake - tdee) * 7;
     if (bal < 0) bal *= speed;
     // Share of the change that is lean tissue: less with more fat to lose (Forbes),
     // much less with enough protein and strength training
-    const lift = plan.strength >= 2, pro = intake * plan.protein / 100 / 4 / W >= 1.6;
+    const lift = (wi.strength ?? plan.strength) >= 2;
+    const pro  = (wi.proteinG ?? intake * plan.protein / 100 / 4) / W >= 1.6;
     const p = bal < 0 ? 10.4 / (10.4 + FM) * (lift && pro ? 0.25 : lift || pro ? 0.6 : 1) : (lift ? 0.5 : 0.25);
     const dW = bal / (p * BODY_LEAN_KCAL + (1 - p) * BODY_FAT_KCAL);
     LM += p * dW;
@@ -576,7 +583,9 @@ async function loadBodyTab() {
   bodyState.ins   = ins;
   bodyState.start = ins[0];
   const today = todayStr();
+  state.regMonthCache = {}; // food may have been logged on another device
   bodyState.avg  = await bodyDietStats(bodyAddDays(today, -27), today, ins[ins.length - 1].weight);
+  await bodyLoadLogs(today);
   bodyState.plan = { ...(bodyState.data.plan || bodyDefaultPlan(bodyState.avg, bodyState.start, prof)) };
   bodyProjectAll();
 
@@ -597,13 +606,70 @@ async function loadBodyTab() {
   bodyRenderVerdict();
 }
 
+// What was really eaten and burned each week since Week 0 (the current week so far),
+// and over the last 14 days, from the Diet tab. Burn is at the Week 0 weight, like the plan's.
+async function bodyLoadLogs(today) {
+  const s = bodyState.start;
+  bodyState.nowWk = Math.max(0, Math.floor(bodyDaysBetween(s.date, today) / 7));
+  const n = Math.min(BODY_WEEKS, bodyState.nowWk + 1);
+  bodyState.weekly = await Promise.all(Array.from({ length: n }, (_, i) => {
+    const from = bodyAddDays(s.date, i * 7), end = bodyAddDays(from, 6);
+    return bodyDietStats(from, end < today ? end : today, s.weight);
+  }));
+  const from14 = bodyAddDays(today, -13);
+  bodyState.pace = await bodyDietStats(from14 > s.date ? from14 : s.date, today, s.weight);
+}
+
 function bodyProjectAll() {
-  const { start, plan } = bodyState, prof = bodyState.data.profile;
+  const { start, plan, weekly, pace, nowWk } = bodyState, prof = bodyState.data.profile;
+  // My pace: the logged weeks as they happened, then the last 14 days repeated
+  const real = i => i < nowWk ? weekly[i] : pace;
   bodyState.proj = {
     mid:  bodyProject(start, prof, plan),
     slow: bodyProject(start, prof, plan, 0.75),
     fast: bodyProject(start, prof, plan, 1.15),
+    pace: bodyProject(start, prof, plan, 1, real),
   };
+}
+
+// Weight over the 26 weeks: plan with its range, my pace (dashed), check-ins (dots)
+function bodyChartSvg(wk) {
+  const p = bodyState.proj, s = bodyState.start, ins = bodyState.ins;
+  const pts = ins.map(ci => [bodyDaysBetween(s.date, ci.date) / 7, ci.weight]).filter(([x]) => x <= BODY_WEEKS);
+  const all = [...p.slow, ...p.fast, ...p.pace].map(x => x.w).concat(pts.map(x => x[1]));
+  const lo = Math.floor(Math.min(...all) - 0.5), hi = Math.ceil(Math.max(...all) + 0.5);
+  const L = 30, R = 316, T = 8, B = 96;
+  const X = w => L + (R - L) * w / BODY_WEEKS, Y = v => B - (B - T) * (v - lo) / (hi - lo || 1);
+  const line = arr => arr.map((x, i) => `${X(i).toFixed(1)},${Y(x.w).toFixed(1)}`).join(' ');
+  const band = line(p.fast) + ' ' + p.slow.map((x, i) => [i, x]).reverse().map(([i, x]) => `${X(i).toFixed(1)},${Y(x.w).toFixed(1)}`).join(' ');
+  const now = Math.min(BODY_WEEKS, bodyDaysBetween(s.date, todayStr()) / 7);
+  return `<svg viewBox="0 0 320 112" class="body-chart" role="img" aria-label="Weight over 26 weeks">
+      <text x="${L - 4}" y="${T + 4}" text-anchor="end">${hi}</text>
+      <text x="${L - 4}" y="${B}" text-anchor="end">${lo}</text>
+      <text x="${L}" y="110">Wk 0</text><text x="${R}" y="110" text-anchor="end">Wk 26</text>
+      <line x1="${L}" y1="${B}" x2="${R}" y2="${B}" class="axis"/>
+      <polygon points="${band}" class="band"/>
+      <polyline points="${line(p.mid)}" class="plan"/>
+      <polyline points="${line(p.pace)}" class="pace"/>
+      <line x1="${X(now)}" y1="${T}" x2="${X(now)}" y2="${B}" class="today"/>
+      ${pts.map(([x, v]) => `<circle cx="${X(x).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3" class="dot"/>`).join('')}
+      <line x1="${X(wk)}" y1="${T}" x2="${X(wk)}" y2="${B}" class="marker"/>
+    </svg>
+    <div class="body-legend"><span><i style="background:var(--primary)"></i>Plan (shaded: likely range)</span>
+      <span><i style="background:var(--amber)"></i>My pace (dashed)</span><span><i style="background:var(--green)"></i>Check-ins</span>
+      <span>Today: grey line</span></div>`;
+}
+
+// Where the My pace numbers come from
+function bodyPaceNote() {
+  const { pace, nowWk, weekly } = bodyState, plan = bodyState.plan;
+  const logged = weekly.slice(0, nowWk).filter(w => w.intake != null).length;
+  const parts = [];
+  parts.push(nowWk ? `Weeks 0–${nowWk - 1}: what you logged (${logged} of ${nowWk} weeks have complete food days; others use the plan).` : 'No full week logged yet.');
+  parts.push(`From now: your last 14 days repeated: ${pace.intake != null ? `<b>${Math.round(pace.intake)} kcal/day</b> eaten (${pace.foodDays} complete days)` : `plan calories (no complete food days: tap <b>Mark day complete</b> on the Diet tab)`}, `
+    + `exercise ${pace.burn != null ? `<b>${Math.round(pace.burn)} kcal/day</b>` : `${plan.burn} kcal/day (plan; no workouts logged)`}, `
+    + `strength ${pace.strength != null ? pace.strength.toFixed(1) : plan.strength}×/week.`);
+  return parts.map(x => `<p>${x}</p>`).join('');
 }
 
 function bodySetToggle(side, kind, value) {
@@ -625,16 +691,19 @@ function bodyWeekInput() {
 async function bodyRenderLeft() {
   const token = ++bodyState.token.left;
   const wk = +$b('body-week').value, s = bodyState.start, p = bodyState.proj;
-  const pt = p.mid[wk], slow = p.slow[wk], fast = p.fast[wk];
+  const pace = bodyState.track.left === 'pace';
+  const pt = (pace ? p.pace : p.mid)[wk], slow = p.slow[wk], fast = p.fast[wk];
   const waist = bodyWaistAt(pt.bf);
   $b('body-week-label').textContent = `Week ${wk} · ${bodyShortDate(bodyAddDays(s.date, wk * 7))}`;
+  $b('body-left-chart').innerHTML = bodyChartSvg(wk);
+  $b('body-left-track').innerHTML = pace ? bodyPaceNote() : '';
   $b('body-left-stats').innerHTML = bodyStatsHtml([
-    ['Weight', `${pt.w.toFixed(1)} kg`, wk ? `range ${fast.w.toFixed(1)}–${slow.w.toFixed(1)}` : 'Week 0'],
+    ['Weight', `${pt.w.toFixed(1)} kg`, !wk ? 'Week 0' : pace ? `plan ${p.mid[wk].w.toFixed(1)} (${bodySigned(pt.w - p.mid[wk].w)})` : `range ${fast.w.toFixed(1)}–${slow.w.toFixed(1)}`],
     ['Body fat', `${pt.bf.toFixed(1)}%`, wk ? `${bodySigned(pt.bf - s.bf)} points` : ''],
     ['Waist', `${waist.toFixed(1)} cm`, wk ? `${bodySigned(waist - s.c.waist)} cm` : ''],
     ['Fat', `${pt.fm.toFixed(1)} kg`, wk ? `${bodySigned(pt.fm - s.fm)} kg` : ''],
     ['Lean (muscle etc.)', `${pt.lm.toFixed(1)} kg`, wk ? `${bodySigned(pt.lm - s.lm)} kg` : ''],
-    ['Eat about', `${Math.round(pt.intake)} kcal`, `burn ≈ ${Math.round(pt.tdee)} kcal/day`],
+    [pace && wk < bodyState.nowWk ? 'Ate' : pace ? 'Eating' : 'Eat about', `${Math.round(pt.intake)} kcal`, `burn ≈ ${Math.round(pt.tdee)} kcal/day`],
   ]);
 
   const pose = bodyState.pose.left, see = bodyState.view.left === 'see';
@@ -727,6 +796,8 @@ async function bodyRenderVerdict() {
   const aim = Math.round(1.6 * last.weight);
   lines.push(`Last 7 days: ${r.intake ? `${Math.round(r.intake)} kcal/day eaten` : 'no complete food days'} (plan now: about ${Math.round(now.intake)}), `
     + `protein ${r.proteinG ? `${Math.round(r.proteinG)} g/day` : '—'} (aim ${aim} g+), ${r.sessions} workout${r.sessions === 1 ? '' : 's'}.`);
+  const pe = bodyState.proj.pace[BODY_WEEKS], me = bodyState.proj.mid[BODY_WEEKS];
+  lines.push(`At your current pace you'd be <b>${pe.w.toFixed(1)} kg</b> and ${pe.bf.toFixed(1)}% body fat at Week 26 (plan: ${me.w.toFixed(1)} kg, ${me.bf.toFixed(1)}%). See <b>My pace</b> on the left.`);
   box.className = `card body-verdict ${cls}`;
   box.innerHTML = `<h3>${head}</h3>${lines.map(l => `<p>${l}</p>`).join('')}`;
 }
@@ -806,6 +877,7 @@ function bodyRenderFuture() {
     return `<div class="body-future-row">
       <div><strong>Month ${m}</strong> · Week ${wk}<br><small>${pt.w.toFixed(1)} kg · ${pt.bf.toFixed(1)}% body fat</small></div>
       <div class="body-future-actions">
+        <button class="btn-primary" onclick="bodyGenerate(${m})">${BODY_POSES.every(p => fut[`${m}_${p}`]) ? 'Make again' : 'Generate'}</button>
         <button class="btn-secondary" onclick="bodyCopyPrompt(${m})">Copy prompt</button>
         ${BODY_POSES.map(p => `<button class="btn-secondary${fut[`${m}_${p}`] ? ' body-has' : ''}" onclick="bodyFuturePick(${m},'${p}')">${fut[`${m}_${p}`] ? '✓ ' : 'Upload '}${p}</button>`).join('')}
       </div>
@@ -813,13 +885,17 @@ function bodyRenderFuture() {
   }).join('');
 }
 
-async function bodyCopyPrompt(m) {
+function bodyFuturePrompt(m) {
   const s = bodyState.start, prof = bodyState.data.profile, pt = bodyState.proj.mid[bodyFutureWeek(m)];
-  const text = `Edit the attached photo of me. Keep my face, hair, skin tone, height, pose, camera angle, lighting, background and shorts exactly the same. `
+  return `Edit the attached photo of me. Keep my face, hair, skin tone, height, pose, camera angle, lighting, background and shorts exactly the same. `
     + `Change only my body, so it looks like me at about ${pt.bf.toFixed(0)}% body fat and ${pt.w.toFixed(1)} kg `
     + `(now ${s.bf.toFixed(0)}% and ${s.weight.toFixed(1)} kg; height ${prof.height} cm; waist about ${bodyWaistAt(pt.bf).toFixed(0)} cm instead of ${s.c.waist.toFixed(0)} cm). `
     + `Keep it realistic, like a real progress photo at that body fat: not an idealized fitness-model look, and no more muscle than I have now. `
     + `Photorealistic, same framing and image size.`;
+}
+
+async function bodyCopyPrompt(m) {
+  const text = bodyFuturePrompt(m);
   try {
     await navigator.clipboard.writeText(text);
     showToast(`Month ${m} prompt copied. Paste it into Gemini with your Week 0 photo.`, 4000);
@@ -836,22 +912,130 @@ function bodyFuturePick(m, pose) {
   input.click();
 }
 
+async function bodySaveFuture(m, pose, blob) {
+  const id = `bodyfuture_${m}_${pose}`;
+  const { dataUrl } = await bodyPrepImage(blob);
+  await bodyRef(id).set({ img: dataUrl });
+  bodyForget(id);
+  await bodySetField('future', `${m}_${pose}`, true);
+}
+
 async function bodyFutureFile(input) {
   const file = input.files?.[0], m = input.dataset.month, pose = input.dataset.pose;
   if (!file) return;
-  const id = `bodyfuture_${m}_${pose}`;
   try {
     showToast('Saving image…', 0);
-    const { dataUrl } = await bodyPrepImage(file);
-    await bodyRef(id).set({ img: dataUrl });
-    bodyForget(id);
-    await bodySetField('future', `${m}_${pose}`, true);
+    await bodySaveFuture(m, pose, file);
     showToast(`Month ${m} ${pose} image saved`);
     bodyRenderFuture();
     bodyRenderLeft();
   } catch (e) {
     console.error('Future image save failed', e);
     showToast('Could not save the image, try again');
+  }
+}
+
+// ── Making future-you images with the Gemini key from Settings ─────────────
+// Image models change names, so the key's own model list is asked for one that
+// makes images; the fallback is the last known name.
+let bodyImgModelsP = null;
+function bodyImageModels(key) {
+  if (!bodyImgModelsP) {
+    bodyImgModelsP = fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${key}`)
+      .then(r => r.ok ? r.json() : { models: [] })
+      .then(j => {
+        const names = (j.models || [])
+          .filter(x => /image/i.test(x.name) && !/imagen/i.test(x.name) && (x.supportedGenerationMethods || []).includes('generateContent'))
+          .map(x => x.name.replace(/^models\//, ''));
+        // Flash before Pro (cheaper, faster), newest first
+        names.sort((a, b) => (/flash/.test(b) - /flash/.test(a)) || b.localeCompare(a, undefined, { numeric: true }));
+        return names.length ? names : ['gemini-2.5-flash-image'];
+      })
+      .catch(() => ['gemini-2.5-flash-image']);
+  }
+  return bodyImgModelsP;
+}
+
+class BodyQuotaError extends Error {}
+
+// One edited photo: the prompt and the Week 0 photo in, an image Blob out
+async function bodyGeminiImage(prompt, dataUrl) {
+  const key = state.dietSettings?.geminiApiKey;
+  if (!key) throw new Error('Add your Gemini API key in Settings → Diet Settings first.');
+  const [head, b64] = dataUrl.split(',');
+  const mime = head.match(/data:([^;]+)/)?.[1] || 'image/jpeg';
+  const errors = [];
+  let quota = false;
+  for (const model of await bodyImageModels(key)) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 120000);
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ inline_data: { mime_type: mime, data: b64 } }, { text: prompt }] }],
+          generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+        }),
+        signal: ctl.signal,
+      });
+      if (!res.ok) {
+        let msg = await res.text();
+        try { msg = JSON.parse(msg).error.message; } catch {}
+        if (res.status === 429 || /quota|billing|limit: 0|free tier/i.test(msg)) quota = true;
+        errors.push(`${model}: ${res.status} ${msg}`);
+        continue;
+      }
+      const json  = await res.json();
+      const parts = json.candidates?.[0]?.content?.parts || [];
+      const img   = parts.find(x => (x.inlineData || x.inline_data)?.data);
+      if (!img) {
+        const why = json.candidates?.[0]?.finishReason || parts.find(x => x.text)?.text || 'no image returned';
+        errors.push(`${model}: ${String(why).slice(0, 200)}`);
+        continue;
+      }
+      const d = img.inlineData || img.inline_data;
+      return await (await fetch(`data:${d.mimeType || d.mime_type || 'image/png'};base64,${d.data}`)).blob();
+    } catch (e) {
+      errors.push(`${model}: ${e.name === 'AbortError' ? 'timed out' : e.message}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  console.error('Gemini image failed\n' + errors.join('\n'));
+  if (quota) throw new BodyQuotaError(errors.join('\n'));
+  throw new Error(errors[errors.length - 1] || 'No image model available for this key');
+}
+
+// Makes the month's front and side images from the Week 0 photos
+async function bodyGenerate(m) {
+  if (bodyState.genBusy) { showToast('Already making an image, please wait'); return; }
+  const s = bodyState.start;
+  const poses = BODY_POSES.filter(p => s.c.photos?.[p]);
+  if (!poses.length) { showToast('Add a front or side photo to your Week 0 check-in first (Diet tab)', 4000); return; }
+  bodyState.genBusy = true;
+  const status = $b('body-future-status');
+  let made = 0;
+  try {
+    const prompt = bodyFuturePrompt(m);
+    for (const pose of poses) {
+      status.textContent = `Making Month ${m} ${pose} image… (up to a minute)`;
+      const doc = await bodyGetDoc(`bodyphoto_${s.date}_${pose}`);
+      if (!doc?.img) continue;
+      const blob = await bodyGeminiImage(prompt, doc.img);
+      await bodySaveFuture(m, pose, blob);
+      made++;
+      bodyRenderFuture();
+      bodyRenderLeft();
+    }
+    status.textContent = '';
+    showToast(made ? `Month ${m}: ${made} image${made > 1 ? 's' : ''} made and saved` : 'No Week 0 photo found');
+  } catch (e) {
+    status.innerHTML = e instanceof BodyQuotaError
+      ? `Google didn't allow your key to make images. Image models usually need billing turned on for the key, which costs money.
+         Free way instead: tap <b>Copy prompt</b>, open the Gemini app, attach your Week 0 photo, paste, then <b>Upload</b> the result here.`
+      : `Couldn't make the image: ${escHtml(e.message).slice(0, 300)}. You can use <b>Copy prompt</b> and the Gemini app instead.`;
+  } finally {
+    bodyState.genBusy = false;
   }
 }
 
