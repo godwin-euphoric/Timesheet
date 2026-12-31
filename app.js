@@ -7949,8 +7949,11 @@ async function _recalcRegSummary(force) {
 // Some completed days were never logged, so the count is pinned at a known day
 // and only days after it are counted on top.
 const REG_DAY_BASELINE = { from: '2026-11-10', after: '2026-11-10', day: 80 };
-// The admin restarted at Day 1 on this date; earlier dates keep their old numbers.
-const REG_DAY_RESTART  = { from: '2026-12-01', after: '2026-11-30', day: 0 };
+// The admin restarted at Day 1 on these dates; earlier dates keep their old numbers.
+const REG_DAY_RESTARTS = [
+  { from: '2027-01-01', after: '2026-12-31', day: 0 },
+  { from: '2026-12-01', after: '2026-11-30', day: 0 },
+];
 
 async function calcRegSuccessDays(upToDate) {
   const target  = getCalorieTarget();
@@ -7958,8 +7961,8 @@ async function calcRegSuccessDays(upToDate) {
   let y = 2026, m = 6;
   const limit = upToDate || todayStr();
   const [ey, em] = limit.slice(0, 7).split('-').map(Number);
-  const base = isAdmin() && limit >= REG_DAY_RESTART.from ? REG_DAY_RESTART
-    : limit >= REG_DAY_BASELINE.from ? REG_DAY_BASELINE : null;
+  const restart = isAdmin() ? REG_DAY_RESTARTS.find(r => limit >= r.from) : null;
+  const base = restart || (limit >= REG_DAY_BASELINE.from ? REG_DAY_BASELINE : null);
   if (base) [y, m] = base.from.slice(0, 7).split('-').map(Number);
   let count = base ? base.day : 0;
   while (y < ey || (y === ey && m <= em)) {
@@ -7978,138 +7981,6 @@ async function calcRegSuccessDays(upToDate) {
   }
   return count;
 }
-
-// ── Diet tab charts (month of the date being viewed) ───────────────────────
-
-// Custom mode's expected level for each date of the month: [last date, level]
-const REG_EXPECTED = [[6, 1], [11, 2], [13, 4], [18, 2], [20, 4], [25, 3], [27, 4], [30, 3], [31, 4]];
-// Weekdays expect Pro+; weekends and the 31st keep the plan above
-function regExpectedLevel(dateStr) {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const weekday = new Date(y, m - 1, d).getDay();
-  if (weekday === 0 || weekday === 6 || d === 31) return REG_EXPECTED.find(([last]) => d <= last)[1];
-  return 3;
-}
-
-// Normal++ is Normal with the day's calories under REG_NPP_KCAL
-const REG_LEVELS = ['None', 'Normal', 'Pro', 'Pro+', 'Normal++'];
-const REG_LEVEL_SHORT = ['–', 'N', 'P', 'P+', 'N++'];
-const REG_NPP_KCAL = 2200;
-const regModeLevel = mode => Math.max(0, ['', 'normal', 'pro', 'pro+'].indexOf(mode || ''));
-
-// Chart frame. left/right axes: { ticks, y(v) → 0..1, fmt };
-// series: [{ color, axis, points: [{ d, v, title }] }]
-function regChartSvg(w, days, left, right, series) {
-  const h = 210, pad = { l: 46, r: right ? 40 : 12, t: 12, b: 24 };
-  const x  = d => pad.l + ((d - 1) / (days - 1)) * (w - pad.l - pad.r);
-  const py = (ax, v) => h - pad.b - ax.y(v) * (h - pad.t - pad.b);
-  let s = (left.ticks.length || !right ? left : right).ticks.map(t => {
-    const gy = py(left.ticks.length || !right ? left : right, t);
-    return `<line class="reg-chart-grid" x1="${pad.l}" x2="${w - pad.r}" y1="${gy}" y2="${gy}"/>`;
-  }).join('');
-  s += left.ticks.map(t => `<text x="${pad.l - 6}" y="${py(left, t) + 4}" text-anchor="end">${left.fmt(t)}</text>`).join('');
-  if (right) s += right.ticks.map(t => `<text x="${w - pad.r + 6}" y="${py(right, t) + 4}">${right.fmt(t)}</text>`).join('');
-  for (let d = 1; d <= days; d++) {
-    if (d === 1 || d % 5 === 0) s += `<text x="${x(d)}" y="${h - 6}" text-anchor="middle">${d}</text>`;
-  }
-  series.forEach(sr => {
-    const pts = sr.points.map(p => ({ x: x(p.d), y: py(sr.axis, p.v), title: p.title }));
-    s += `<polyline points="${pts.map(p => `${p.x},${p.y}`).join(' ')}" fill="none" stroke="${sr.color}" stroke-width="2"/>`;
-    s += pts.map(p => `<circle cx="${p.x}" cy="${p.y}" r="3" fill="${sr.color}"/>`
-      + `<circle cx="${p.x}" cy="${p.y}" r="8" fill="transparent"><title>${escHtml(p.title)}</title></circle>`).join('');
-  });
-  return `<svg class="reg-chart" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${s}</svg>`;
-}
-
-// Axis covering the values, rounded out to whole steps, with five ticks
-function regChartAxis(values, step, fmt) {
-  if (!values.length) return { ticks: [], y: () => 0, fmt };
-  let lo = Math.floor(Math.min(...values) / step) * step;
-  let hi = Math.ceil(Math.max(...values) / step) * step;
-  if (lo === hi) { lo = Math.max(0, lo - step); hi += step; }
-  return { ticks: [0, 1, 2, 3, 4].map(i => lo + (hi - lo) * i / 4), y: v => (v - lo) / (hi - lo), fmt };
-}
-
-async function renderRegCharts() {
-  const modeCard = document.getElementById('reg-mode-chart-card');
-  const modeBox  = document.getElementById('reg-mode-chart');
-  const calBox   = document.getElementById('reg-cal-chart');
-  if (!modeCard || !modeBox || !calBox) return;
-  const custom = state.dietSettings?.regimenMode === 'custom';
-  modeCard.classList.toggle('hidden', !custom);
-  if (!calBox.clientWidth) return; // tab not visible; opening it draws them
-
-  const month = state.regDate.slice(0, 7);
-  const today = todayStr();
-  const mData = await getRegMonthData(month);
-  let weights = {}, cals = {};
-  try { weights = await getWeightEntries(); cals = state.weightCalories || {}; } catch (e) { console.error('Weight load failed', e); }
-  if (state.regDate.slice(0, 7) !== month) return; // moved to another month meanwhile
-
-  const [y, m] = month.split('-').map(Number);
-  const days   = daysInMonth(y, m);
-  const dates  = Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
-  const mName  = new Date(y, m - 1, 1).toLocaleString('en', { month: 'short' });
-
-  // Calories typed in the old weight table still apply to the days before the button existed
-  const graphKcal = ds => (ds < REG_GRAPH_FROM ? cals[ds]?.eatenEdit : null) ?? regGraphKcal(mData.days[ds], ds);
-
-  if (custom) {
-    let added = 0, low = 0;
-    // Both halves are coloured by level, so a day that matches is one colour
-    modeBox.innerHTML = dates.map((ds, i) => {
-      const want  = regExpectedLevel(ds);
-      const day   = mData.days[ds] || {};
-      const level = regModeLevel(regCalcMode(day));
-      // No entry: no result. Today isn't a miss until it's over.
-      const counts = day.foods?.length || day.workouts?.length;
-      let got      = counts && ds <= today && (level || ds < today) ? level : null;
-      // Highlighted when added to the graph and within the calorie limit
-      const kcal = graphKcal(ds);
-      // On a Normal++ day, Normal counts as Normal++ once the day's food is under the limit
-      if (want === 4 && got === 1 && kcal > 0 && kcal < REG_NPP_KCAL) got = 4;
-      const isLow = kcal > 0 && kcal <= REG_CUSTOM_KCAL;
-      if (kcal > 0) added++;
-      if (isLow) low++;
-      // A finished day with no entry or a different mode is a miss. Pro+ also meets Normal++,
-      // since it already means a workout and under REG_CUSTOM_KCAL.
-      const met  = got === want || (want === 4 && got === 3);
-      const miss = ds < today && !met ? ' reg-day-miss' : '';
-      return `<div class="reg-day${isLow ? ' low' : ''}${ds === today ? ' today' : ''}" title="${i + 1} ${mName} – Expected: ${REG_LEVELS[want]}, Reality: ${got === null ? 'no entry' : REG_LEVELS[got]}${kcal > 0 ? `, ${Math.round(kcal)} kcal` : ''}">
-        <div class="reg-day-half reg-lvl-${want}"><small>${i + 1}</small>${REG_LEVEL_SHORT[want]}${isLow ? '<b class="reg-day-tick">✓</b>' : ''}</div>
-        ${got !== null ? `<div class="reg-day-half reg-lvl-${got}${miss}">${REG_LEVEL_SHORT[got]}</div>`
-          // A past day with nothing logged; today and later stay blank
-          : !counts && ds < today ? `<div class="reg-day-half reg-day-none${miss}">No entry</div>`
-          : '<div class="reg-day-half"></div>'}
-      </div>`;
-    }).join('');
-    const countEl = document.getElementById('reg-low-count');
-    if (countEl) countEl.textContent = `✓ ≤${REG_CUSTOM_KCAL} kcal: ${low} of ${added} days`;
-  }
-
-  const kcalPts = [], kgPts = [];
-  dates.forEach((ds, i) => {
-    const kcal = graphKcal(ds);
-    if (kcal > 0) kcalPts.push({ d: i + 1, v: kcal, title: `${i + 1} ${mName} – ${Math.round(kcal)} kcal` });
-    if (weights[ds] > 0) kgPts.push({ d: i + 1, v: weights[ds], title: `${i + 1} ${mName} – ${weights[ds]} kg` });
-  });
-  if (!kcalPts.length && !kgPts.length) {
-    calBox.innerHTML = '<div class="diet-empty">No calories or weight logged this month</div>';
-    return;
-  }
-  const kcalAxis = regChartAxis(kcalPts.map(p => p.v), 200, v => Math.round(v));
-  const kgAxis   = regChartAxis(kgPts.map(p => p.v), 1, v => v.toFixed(2));
-  calBox.innerHTML = regChartSvg(calBox.clientWidth, days, kcalAxis, kgAxis, [
-    { color: '#F59E0B', axis: kcalAxis, points: kcalPts },
-    { color: '#A78BFA', axis: kgAxis, points: kgPts },
-  ]);
-}
-
-let _regChartResize;
-window.addEventListener('resize', () => {
-  clearTimeout(_regChartResize);
-  _regChartResize = setTimeout(() => { if (state.dietSettings) renderRegCharts(); }, 150);
-});
 
 // ── Date navigation ────────────────────────────────────────────────────────
 
@@ -8658,7 +8529,6 @@ async function addWeightEntry() {
 // Everything on the Diet tab that depends on weight and calories
 async function renderWeightViews() {
   try {
-    await renderRegCharts();
     await renderWeightSection();
   } catch (e) { console.error('Weight render failed', e); }
 }
