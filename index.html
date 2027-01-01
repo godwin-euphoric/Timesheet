@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Check-in</title>
-  <link rel="stylesheet" href="style.css?v=151">
+  <link rel="stylesheet" href="style.css?v=152">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#1E1B4B">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -98,29 +98,6 @@
   <div id="tab-main" class="tab-content active">
 
     <div class="top-controls">
-      <div class="stopwatch-chip">
-        <span class="sw-display" id="sw-display">00:00:00</span>
-        <button class="sw-btn sw-start" id="sw-toggle" onclick="swToggle()">▶</button>
-        <button class="sw-btn sw-reset" onclick="swReset()">↺</button>
-      </div>
-      <div class="ctrl-pair ctrl-pair-chips">
-        <div class="stat-chip stat-chip-green chip-card">
-          <span class="chip-box chip-box-green"></span>
-          <span class="chip-label">PROD</span>
-          <strong id="productive-hours-chip">—</strong>
-        </div>
-        <div class="stat-chip stat-chip-red chip-card">
-          <span class="chip-box chip-box-red"></span>
-          <span class="chip-label">Social &amp; U</span>
-          <strong id="wasted-hours-chip">—</strong>
-        </div>
-      </div>
-      <div class="stat-chip stat-chip-green chip-card" id="fmss-chip">
-        <span class="chip-box chip-box-green"></span>
-        <span class="chip-label">📚 SS</span>
-        <strong id="fmss-hours-chip">—</strong>
-      </div>
-      <div class="stat-chip" id="workdays-chip"><span class="wd-full">Working days</span><span class="wd-short">Workdays</span>&nbsp;&nbsp;<strong id="working-days-count">—</strong></div>
       <div class="stat-chip" id="sleep-avg-month-chip"><span class="sl-full">Avg Sleep (Mon)</span><span class="sl-short">Sleep (M)</span>&nbsp;&nbsp;<strong id="sleep-avg-month">—</strong><span id="sleep-miss-badge" class="sleep-miss-badge hidden"></span></div>
     </div>
 
@@ -1162,7 +1139,7 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v=191"></script>
+<script src="app.js?v=192"></script>
 <script src="body.js?v=5"></script>
 <script>
   if ('serviceWorker' in navigator) {

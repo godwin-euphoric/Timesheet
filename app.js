@@ -650,11 +650,13 @@ function renderAvgBars(data) {
       ? `${b.label}: ${b.avg} hrs/day (${b.total} hrs over ${days} days)`
       : `${b.label}: no category with this name this month`;
     const h = b.avg > 0 ? `max(3px, ${(b.avg / max * 100).toFixed(1)}%)` : '0';
+    // Total hours this month inside the bar, when the bar is tall enough to hold it
+    const inside = b.avg / max >= 0.18 ? `<span class="avg-col-total">${b.total} h</span>` : '';
     return `
     <div class="avg-col" title="${escHtml(tip)}">
       <span class="avg-col-plot">
         <span class="avg-col-val">${b.found ? b.avg + ' h' : '—'}</span>
-        <span class="avg-col-fill avg-tone-${b.tone || 'good'}" style="height:${h}"></span>
+        <span class="avg-col-fill avg-tone-${b.tone || 'good'}" style="height:${h}">${inside}</span>
       </span>
       <span class="avg-col-name">${escHtml(b.label)}</span>
     </div>`;
@@ -904,7 +906,8 @@ async function loadMonthlySummary(data) {
     const ds = `${month}-${String(d).padStart(2, '0')}`;
     if (dt.getDay() !== 0 && dt.getDay() !== 6 && !leavesSet.has(ds)) workingDays++;
   }
-  document.getElementById('working-days-count').textContent = workingDays;
+  const wdEl = document.getElementById('working-days-count');
+  if (wdEl) wdEl.textContent = workingDays;
 
   // Sleep averages (per elapsed day, up to yesterday) — never let this block the summary
   try { await renderSleepAverages(data); } catch (e) { console.error('Sleep averages failed', e); }
@@ -915,7 +918,8 @@ async function loadMonthlySummary(data) {
     Object.values(entries).forEach(dayE => { totalProductive += dayE[c.category] || 0; });
   });
   totalProductive = Math.round(totalProductive * 100) / 100;
-  document.getElementById('productive-hours-chip').textContent = totalProductive + ' hrs';
+  const prodEl = document.getElementById('productive-hours-chip');
+  if (prodEl) prodEl.textContent = totalProductive + ' hrs';
   renderTypePie(data);
   renderTypeSplitPies(data);
   renderFmOtherPie(data);
@@ -1325,7 +1329,8 @@ function renderWastedMonthSummary(data) {
   let total = 0;
   Object.values(wastedEntries).forEach(arr => arr.forEach(e => { total += e.hours || 0; }));
   total = Math.round(total * 100) / 100;
-  document.getElementById('wasted-hours-chip').textContent = total > 0 ? total + ' hrs' : '0 hrs';
+  const wastedEl = document.getElementById('wasted-hours-chip');
+  if (wastedEl) wastedEl.textContent = total > 0 ? total + ' hrs' : '0 hrs';
   const el = document.getElementById('stat-wasted-val');
   if (el) el.textContent = total + ' hrs';
 }
