@@ -667,7 +667,7 @@ function renderAvgBars(data) {
 // A bar sums the pending hours (target − completed + adjustment) of every
 // category whose name matches one of its names (normType).
 const PENDING_BARS = [
-  { label: 'FM - SS',    names: ['fmss'] },
+  { label: 'FM - SS',    names: ['fmss'], star: true },
   { label: 'FM - Other', names: ['fmother'] },
   { label: 'AI - Study', names: ['aistudy'] },
   { label: 'Fitness',    names: ['fitnessbody', 'fitness'] },
@@ -690,12 +690,12 @@ function renderPendingBars(pendByCat) {
     const h = left ? `max(3px, ${(b.pending / max * 100).toFixed(1)}%)` : '0';
     const val = !b.found ? '—' : left ? `${b.pending} h` : '✓ 0 h';
     return `
-    <div class="avg-col" title="${escHtml(tip)}">
+    <div class="avg-col${b.star ? ' pend-star' : ''}" title="${escHtml(tip)}">
       <span class="avg-col-plot">
         <span class="avg-col-val${left ? ' pend-left' : b.found ? ' pend-ok' : ''}">${val}</span>
         <span class="avg-col-fill pend-fill" style="height:${h}"></span>
       </span>
-      <span class="avg-col-name">${escHtml(b.label)}</span>
+      <span class="avg-col-name">${b.star ? '★ ' : ''}${escHtml(b.label)}</span>
     </div>`;
   }).join('');
 }
