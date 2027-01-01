@@ -615,7 +615,34 @@ const AVG_BARS = [
   { label: 'Books',          names: ['books', 'book', 'bookreading', 'reading'] },
 ];
 
+// Prod chips: days this month with ≥ 6 productive hours (green) and finished
+// days under 6 (red). Productive = the four PENDING_BARS categories. Today
+// counts green once it reaches 6 h, but is never red while it is still going.
+const PROD_DAY_HRS = 6;
+function renderProdDayChips(data) {
+  const hiEl = document.getElementById('prod-hi-days'), loEl = document.getElementById('prod-lo-days');
+  if (!hiEl || !loEl || !data) return;
+  const [y, m] = state.mainMonth.split('-').map(Number);
+  const today = todayStr();
+  const names = PENDING_BARS.flatMap(b => b.names);
+  const cats = (data.categories || []).map(c => c.category).filter(c => names.includes(normType(c)));
+  let hi = 0, lo = 0, any = false;
+  for (let d = 1; d <= daysInMonth(y, m); d++) {
+    const ds = `${state.mainMonth}-${String(d).padStart(2, '0')}`;
+    if (ds > today) break;
+    any = true;
+    const dayE = (data.entries || {})[ds] || {};
+    const hrs = cats.reduce((t, c) => t + (dayE[c] || 0), 0);
+    if (hrs >= PROD_DAY_HRS) hi++;
+    else if (ds < today) lo++;
+  }
+  const fmt = n => `${n} day${n === 1 ? '' : 's'}`;
+  hiEl.textContent = any ? fmt(hi) : '—';
+  loEl.textContent = any ? fmt(lo) : '—';
+}
+
 function renderAvgBars(data) {
+  renderProdDayChips(data);
   const box = document.getElementById('avg-bars');
   if (!box || !data) return;
   const [y, m] = state.mainMonth.split('-').map(Number);

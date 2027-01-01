@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Check-in</title>
-  <link rel="stylesheet" href="style.css?v=155">
+  <link rel="stylesheet" href="style.css?v=156">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#1E1B4B">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -98,6 +98,8 @@
   <div id="tab-main" class="tab-content active">
 
     <div class="top-controls">
+      <div class="stat-chip stat-chip-green" id="prod-hi-chip" title="Days this month with 6 or more productive hours (FM - SS, FM - Other, AI - Study, Fitness)">Prod ≥ 6 h&nbsp;&nbsp;<strong id="prod-hi-days">—</strong></div>
+      <div class="stat-chip stat-chip-red" id="prod-lo-chip" title="Finished days this month with under 6 productive hours (FM - SS, FM - Other, AI - Study, Fitness)">Prod &lt; 6 h&nbsp;&nbsp;<strong id="prod-lo-days">—</strong></div>
       <div class="stat-chip" id="sleep-avg-month-chip"><span class="sl-full">Avg Sleep (Mon)</span><span class="sl-short">Sleep (M)</span>&nbsp;&nbsp;<strong id="sleep-avg-month">—</strong><span id="sleep-miss-badge" class="sleep-miss-badge hidden"></span></div>
     </div>
 
@@ -1139,7 +1141,7 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="app.js?v=195"></script>
+<script src="app.js?v=196"></script>
 <script src="body.js?v=5"></script>
 <script>
   if ('serviceWorker' in navigator) {

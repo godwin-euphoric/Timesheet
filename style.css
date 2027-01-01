@@ -1117,6 +1117,8 @@ textarea#fm-notes:focus {
 
   /* Row: Workdays + Sleep (M) — keep values on one line */
   #sleep-avg-month-chip { order: 9;  flex: 1 1 calc(50% - 4px); justify-content: center; gap: 6px; }
+  #prod-hi-chip, #prod-lo-chip { order: 8; flex: 1 1 calc(33.333% - 6px); justify-content: center; gap: 6px; white-space: nowrap; }
+  #sleep-avg-month-chip { flex-basis: calc(33.333% - 6px); }
   #sleep-avg-month-chip strong { white-space: nowrap; }
   #workdays-chip strong { white-space: nowrap; }
 
