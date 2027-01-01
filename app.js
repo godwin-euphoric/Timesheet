@@ -651,7 +651,7 @@ function renderAvgBars(data) {
       : `${b.label}: no category with this name this month`;
     const h = b.avg > 0 ? `max(3px, ${(b.avg / max * 100).toFixed(1)}%)` : '0';
     // Total hours this month inside the bar, when the bar is tall enough to hold it
-    const inside = b.avg / max >= 0.18 ? `<span class="avg-col-total">${b.total} h</span>` : '';
+    const inside = b.avg / max >= 0.18 ? `<span class="avg-col-total">${b.total} h<small>done</small></span>` : '';
     return `
     <div class="avg-col" title="${escHtml(tip)}">
       <span class="avg-col-plot">
@@ -689,12 +689,11 @@ function renderPendingBars(pendByCat) {
       : `${b.label}: ${left ? `${b.pending} hrs pending` : `on track${b.pending < 0 ? `, ${-b.pending} hrs ahead` : ''}`} (${b.done} of ${b.target} hrs done)`;
     const h = left ? `max(3px, ${(b.pending / max * 100).toFixed(1)}%)` : '0';
     const val = !b.found ? '—' : left ? `${b.pending} h` : '✓ 0 h';
-    const inside = left && b.pending / max >= 0.18 ? `<span class="avg-col-total">${b.done}/${b.target}</span>` : '';
     return `
     <div class="avg-col" title="${escHtml(tip)}">
       <span class="avg-col-plot">
         <span class="avg-col-val${left ? ' pend-left' : b.found ? ' pend-ok' : ''}">${val}</span>
-        <span class="avg-col-fill pend-fill" style="height:${h}">${inside}</span>
+        <span class="avg-col-fill pend-fill" style="height:${h}"></span>
       </span>
       <span class="avg-col-name">${escHtml(b.label)}</span>
     </div>`;
