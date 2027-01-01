@@ -2217,7 +2217,7 @@ tr:hover .mob-yr-metric-th { background: #0D1628 !important; }
 }
 
 /* FM - SS weekly line (own card at the top of the main tab) */
-#main-fmssline-card .pie-cell-title { text-align: left; }
+#main-fmssline-card .pie-cell-title, #main-pending-card .pie-cell-title { text-align: left; }
 .wl-svg { width: 100%; height: auto; display: block; overflow: visible; }
 .wl-grid { stroke: var(--border); stroke-width: 1; }
 .wl-axis { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -2392,3 +2392,13 @@ tr:hover .mob-yr-metric-th { background: #0D1628 !important; }
 .avg-col-fill { display: flex; justify-content: center; align-items: flex-start; overflow: hidden; }
 .avg-col-total { color: rgba(0,0,0,0.78); font-size: 11px; font-weight: 700; padding-top: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) { .avg-col-total { font-size: 9px; padding-top: 4px; } }
+
+/* Pending hours bars (beside the daily averages) */
+#pending-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.pend-fill { background: #f97316; }
+.avg-col-val.pend-left { color: #fb923c; }
+.avg-col-val.pend-ok { color: var(--green); }
+@media (max-width: 520px) {
+  #pending-bars { gap: 4px; }
+  #pending-bars .avg-col-name { writing-mode: horizontal-tb; transform: none; white-space: normal; text-align: center; align-self: auto; }
+}
